@@ -4,6 +4,9 @@ import z from '@deepseek-ai/schemastery'
 
 import type { ApiVersion, SearchMethod } from './types.js'
 
+/** When the plugin injects recalled memory into a session. */
+export type InjectOn = 'start+compaction' | 'every-turn'
+
 export const DEFAULTS = {
   baseUrl: 'http://127.0.0.1:8000',
   apiVersion: 'auto' as ApiVersion,
@@ -12,7 +15,15 @@ export const DEFAULTS = {
   queryN: 3,
   queryMaxChars: 2_000,
   recallTopK: 5,
-  recallMaxChars: 12_000,
+  recallMaxChars: 4_000,
+  injectOn: 'start+compaction' as InjectOn,
+  profileEnabled: true,
+  profileBudgetChars: 1_200,
+  profileMaxItems: 20,
+  episodeBudgetChars: 2_000,
+  agentBudgetChars: 800,
+  toolsEnabled: true,
+  toolTopK: 5,
   recallTimeoutMs: 5_000,
   captureTimeoutMs: 15_000,
   captureMaxChars: 50_000,
@@ -51,6 +62,22 @@ export interface Config {
   recallTopK?: number
   /** Total character budget for injected recalled memory. */
   recallMaxChars?: number
+  /** Inject on the first step and after every compaction, or on every turn. */
+  injectOn?: InjectOn
+  /** Render the developer profile at all. */
+  profileEnabled?: boolean
+  /** Character budget for the profile section. */
+  profileBudgetChars?: number
+  /** Newest profile entries considered for injection. */
+  profileMaxItems?: number
+  /** Character budget for the episode section. */
+  episodeBudgetChars?: number
+  /** Character budget for the agent case and skill sections. */
+  agentBudgetChars?: number
+  /** Register the `memory_search` and `knowledge_search` tools. */
+  toolsEnabled?: boolean
+  /** Default result count for the registered tools. */
+  toolTopK?: number
   /** Per-search timeout. */
   recallTimeoutMs?: number
   /** Per-capture or flush timeout. */
@@ -93,6 +120,14 @@ export const Config: z<Config> = z.object({
   queryMaxChars: z.number().default(DEFAULTS.queryMaxChars),
   recallTopK: z.number().default(DEFAULTS.recallTopK),
   recallMaxChars: z.number().default(DEFAULTS.recallMaxChars),
+  injectOn: z.union(['start+compaction', 'every-turn'] as const).default(DEFAULTS.injectOn),
+  profileEnabled: z.boolean().default(DEFAULTS.profileEnabled),
+  profileBudgetChars: z.number().default(DEFAULTS.profileBudgetChars),
+  profileMaxItems: z.number().default(DEFAULTS.profileMaxItems),
+  episodeBudgetChars: z.number().default(DEFAULTS.episodeBudgetChars),
+  agentBudgetChars: z.number().default(DEFAULTS.agentBudgetChars),
+  toolsEnabled: z.boolean().default(DEFAULTS.toolsEnabled),
+  toolTopK: z.number().default(DEFAULTS.toolTopK),
   recallTimeoutMs: z.number().default(DEFAULTS.recallTimeoutMs),
   captureTimeoutMs: z.number().default(DEFAULTS.captureTimeoutMs),
   captureMaxChars: z.number().default(DEFAULTS.captureMaxChars),
@@ -120,6 +155,14 @@ export interface ResolvedConfig {
   queryMaxChars: number
   recallTopK: number
   recallMaxChars: number
+  injectOn: InjectOn
+  profileEnabled: boolean
+  profileBudgetChars: number
+  profileMaxItems: number
+  episodeBudgetChars: number
+  agentBudgetChars: number
+  toolsEnabled: boolean
+  toolTopK: number
   recallTimeoutMs: number
   captureTimeoutMs: number
   captureMaxChars: number
@@ -165,7 +208,15 @@ export function splitCommand(raw: string): string[] {
 function positiveInteger(value: number | undefined, fallback: number, field: string): number {
   const selected = value ?? fallback
   if (!Number.isSafeInteger(selected) || selected <= 0) {
-    throw new TypeError(`everos-memory: ${field} must be a positive safe integer`)
+    throw new TypeError(`xocean-everos: ${field} must be a positive safe integer`)
+  }
+  return selected
+}
+
+function nonNegativeInteger(value: number | undefined, fallback: number, field: string): number {
+  const selected = value ?? fallback
+  if (!Number.isSafeInteger(selected) || selected < 0) {
+    throw new TypeError(`xocean-everos: ${field} must be a non-negative safe integer`)
   }
   return selected
 }
@@ -183,7 +234,7 @@ function scopeId(
   if (selected === undefined) return undefined
   if (selected === '.' || selected === '..' || selected.length > 128 || !SCOPE_ID.test(selected)) {
     throw new TypeError(
-      `everos-memory: ${field} must be a path-safe identifier of at most 128 characters`,
+      `xocean-everos: ${field} must be a path-safe identifier of at most 128 characters`,
     )
   }
   return selected
@@ -193,7 +244,7 @@ export function resolveConfig(input: Config = {}): ResolvedConfig {
   const startCommandText = optionalString(input.startCommand)
   const startCommand = startCommandText ? splitCommand(startCommandText) : undefined
   if (startCommandText && startCommand?.length === 0) {
-    throw new TypeError('everos-memory: startCommand must contain an executable')
+    throw new TypeError('xocean-everos: startCommand must contain an executable')
   }
   const baseUrl = normalizeBaseUrl(input.baseUrl)
   const parsedBaseUrl = new URL(baseUrl)
@@ -204,7 +255,7 @@ export function resolveConfig(input: Config = {}): ResolvedConfig {
     parsedBaseUrl.hash
   ) {
     throw new TypeError(
-      'everos-memory: baseUrl must not contain credentials, query parameters, or a fragment',
+      'xocean-everos: baseUrl must not contain credentials, query parameters, or a fragment',
     )
   }
   return {
@@ -223,6 +274,30 @@ export function resolveConfig(input: Config = {}): ResolvedConfig {
       DEFAULTS.recallMaxChars,
       'recallMaxChars',
     ),
+    injectOn: input.injectOn ?? DEFAULTS.injectOn,
+    profileEnabled: input.profileEnabled ?? DEFAULTS.profileEnabled,
+    profileBudgetChars: nonNegativeInteger(
+      input.profileBudgetChars,
+      DEFAULTS.profileBudgetChars,
+      'profileBudgetChars',
+    ),
+    profileMaxItems: nonNegativeInteger(
+      input.profileMaxItems,
+      DEFAULTS.profileMaxItems,
+      'profileMaxItems',
+    ),
+    episodeBudgetChars: nonNegativeInteger(
+      input.episodeBudgetChars,
+      DEFAULTS.episodeBudgetChars,
+      'episodeBudgetChars',
+    ),
+    agentBudgetChars: nonNegativeInteger(
+      input.agentBudgetChars,
+      DEFAULTS.agentBudgetChars,
+      'agentBudgetChars',
+    ),
+    toolsEnabled: input.toolsEnabled ?? DEFAULTS.toolsEnabled,
+    toolTopK: positiveInteger(input.toolTopK, DEFAULTS.toolTopK, 'toolTopK'),
     recallTimeoutMs: positiveInteger(
       input.recallTimeoutMs,
       DEFAULTS.recallTimeoutMs,

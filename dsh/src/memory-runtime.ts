@@ -214,7 +214,7 @@ export class MemoryRuntime {
       state.pendingTokens = 0
       state.firstPendingAt = undefined
       this.options.logger.info(
-        `everos-memory: flushed session ${id.slice(0, 12)} reason=${reason} status=${result.status}`,
+        `xocean-everos: flushed session ${id.slice(0, 12)} reason=${reason} status=${result.status}`,
       )
     })
   }
@@ -250,7 +250,7 @@ export class MemoryRuntime {
     const job = this.flush(session, reason, true).then(() => {
       this.states.delete(id)
       this.sessions.delete(id)
-      this.options.logger.info(`everos-memory: sealed session ${id.slice(0, 12)}`)
+      this.options.logger.info(`xocean-everos: sealed session ${id.slice(0, 12)}`)
     })
     this.seals.set(id, job)
     const cleanup = (): void => {
@@ -263,7 +263,7 @@ export class MemoryRuntime {
   /** Track fire-and-forget lifecycle work so plugin disposal can drain it. */
   track(operation: Promise<void>, label: string): void {
     const contained = operation.catch((error: unknown) => {
-      this.options.logger.warn(`everos-memory: ${label} failed (ignored): ${String(error)}`)
+      this.options.logger.warn(`xocean-everos: ${label} failed (ignored): ${String(error)}`)
     })
     this.detached.add(contained)
     void contained.then(() => this.detached.delete(contained))
@@ -273,7 +273,7 @@ export class MemoryRuntime {
   async dispose(): Promise<void> {
     const sealing = [...this.sessions.values()].map((session) =>
       this.seal(session, 'shutdown').catch((error: unknown) => {
-        this.options.logger.warn(`everos-memory: shutdown seal failed (ignored): ${String(error)}`)
+        this.options.logger.warn(`xocean-everos: shutdown seal failed (ignored): ${String(error)}`)
       }),
     )
     await Promise.all([...sealing, ...this.detached])

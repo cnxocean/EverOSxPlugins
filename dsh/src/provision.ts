@@ -72,15 +72,15 @@ export async function provision(options: ProvisionOptions): Promise<ProvisionRes
     createEverosClient({ baseUrl: options.baseUrl, apiVersion: options.apiVersion })
   try {
     await client.health({ timeoutMs: 2_000 })
-    options.logger.info(`everos-memory: EverOS is healthy at ${options.baseUrl}`)
+    options.logger.info(`xocean-everos: EverOS is healthy at ${options.baseUrl}`)
     return { status: 'already-running', detail: 'health check passed' }
   } catch {
-    options.logger.info(`everos-memory: EverOS is not reachable at ${options.baseUrl}`)
+    options.logger.info(`xocean-everos: EverOS is not reachable at ${options.baseUrl}`)
   }
 
   if (!isLoopbackUrl(options.baseUrl)) {
     const detail = 'auto-start is restricted to loopback EverOS endpoints'
-    options.logger.warn(`everos-memory: ${detail}; continuing without memory`)
+    options.logger.warn(`xocean-everos: ${detail}; continuing without memory`)
     return { status: 'skipped', detail }
   }
 
@@ -104,7 +104,7 @@ export async function provision(options: ProvisionOptions): Promise<ProvisionRes
     child = (options.spawnFn ?? spawn)(executable, argumentsList, spawnOptions)
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
-    options.logger.warn(`everos-memory: failed to start EverOS: ${detail}`)
+    options.logger.warn(`xocean-everos: failed to start EverOS: ${detail}`)
     return { status: 'failed', detail }
   }
 
@@ -148,20 +148,20 @@ export async function provision(options: ProvisionOptions): Promise<ProvisionRes
   )
   if (healthy) {
     if (childDone) {
-      options.logger.info('everos-memory: connected to the existing EverOS lock owner')
+      options.logger.info('xocean-everos: connected to the existing EverOS lock owner')
       return {
         status: 'already-running',
         detail: 'another EverOS process owns the lock and is healthy',
       }
     }
-    options.logger.info(`everos-memory: started EverOS at ${options.baseUrl}`)
+    options.logger.info(`xocean-everos: started EverOS at ${options.baseUrl}`)
     return { status: 'started', detail: 'spawned and healthy', stop }
   }
 
   const detail = lockConflict
     ? 'another EverOS process holds the OME lock but did not become healthy'
     : exitDetail || 'readiness timeout; the child was left running'
-  options.logger.warn(`everos-memory: ${detail}`)
+  options.logger.warn(`xocean-everos: ${detail}`)
   return {
     status: 'failed',
     detail,

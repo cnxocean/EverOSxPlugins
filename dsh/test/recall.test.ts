@@ -21,7 +21,7 @@ function userMessage(id: string, text: string, source: UserMessage['source']): U
 test('builds recall queries from direct users while excluding plugin context', () => {
   const previous = userMessage('m1', 'older requirement', { kind: 'user' })
   const plugin = userMessage('m2', 'do not query this', {
-    kind: 'everos-memory',
+    kind: 'xocean-everos',
     form: 'recall',
   })
   const current = userMessage('m3', 'current task', { kind: 'user' })
@@ -94,4 +94,112 @@ test('sends the configured retrieval method to both owner tracks', async () => {
 
   assert.equal(requests.length, 2)
   assert.ok(requests.every((request) => request.method === 'keyword'))
+})
+
+function profileResponse(
+  entries: Array<{ description: string; category: string; observed_at: number }>,
+) {
+  return {
+    profiles: [{ id: 'p1', profile_data: { explicit_info: entries } }],
+    episodes: [],
+    agent_cases: [],
+    agent_skills: [],
+    unprocessed_messages: [],
+  }
+}
+
+test('renders the profile as dated plain text instead of a truncated JSON blob', () => {
+  const rendered = renderMemory(
+    profileResponse([
+      {
+        description: '偏好先给方案再动手',
+        category: '工作方式',
+        observed_at: Date.UTC(2026, 11, 4),
+      },
+      {
+        description: '重启命令由本人执行',
+        category: '使用需求',
+        observed_at: Date.UTC(2026, 10, 16),
+      },
+    ]),
+    undefined,
+    { maxChars: 2_000, profileBudgetChars: 1_200, profileMaxItems: 20 },
+  )
+
+  assert.ok(rendered)
+  assert.match(rendered, /2026-12-04 偏好先给方案再动手/u)
+  assert.match(rendered, /2026-11-16 重启命令由本人执行/u)
+  assert.match(rendered, /\[工作方式\]/u)
+  assert.doesNotMatch(rendered, /\{"description"/u)
+  assert.doesNotMatch(rendered, /"evidence"|observed_at|"category"|explicit_info/u)
+  assert.ok(rendered.length <= 2_000)
+})
+
+test('keeps the newest profile entries when the item cap is hit', () => {
+  const entries = Array.from({ length: 30 }, (_, index) => ({
+    description: `fact ${index}`,
+    category: '工作方式',
+    observed_at: Date.UTC(2026, 0, 1 + index),
+  }))
+  const rendered = renderMemory(profileResponse(entries), undefined, {
+    maxChars: 4_000,
+    profileBudgetChars: 4_000,
+    profileMaxItems: 3,
+  })
+
+  assert.ok(rendered)
+  assert.match(rendered, /fact 29/u)
+  assert.match(rendered, /fact 27/u)
+  assert.doesNotMatch(rendered, /fact 26/u)
+})
+
+test('spends the episode budget after the profile instead of starving it', () => {
+  const rendered = renderMemory(
+    {
+      ...profileResponse(
+        Array.from({ length: 20 }, (_, index) => ({
+          description: `画像事实 ${index} ${'描述'.repeat(20)}`,
+          category: '工作方式',
+          observed_at: Date.UTC(2026, 0, 1 + index),
+        })),
+      ),
+      episodes: [
+        { id: 'e1', subject: '排班写入日历', summary: '17 个班次已核对', episode: '', score: 1 },
+        { id: 'e2', subject: '升级脚本', summary: '默认只读，需 --apply', episode: '', score: 1 },
+      ],
+    },
+    undefined,
+    {
+      maxChars: 4_000,
+      profileBudgetChars: 1_200,
+      profileMaxItems: 20,
+      episodeBudgetChars: 2_000,
+    },
+  )
+
+  assert.ok(rendered)
+  assert.match(rendered, /Relevant past episodes:/u)
+  assert.match(rendered, /排班写入日历/u)
+  assert.ok(rendered.length <= 4_000)
+})
+
+test('never cuts an item in half to fill the block', () => {
+  const long = '很长的片段'.repeat(120)
+  const rendered = renderMemory(
+    {
+      profiles: [],
+      episodes: [{ id: 'e1', subject: long, summary: '', episode: '', score: 1 }],
+      agent_cases: [],
+      agent_skills: [],
+      unprocessed_messages: [],
+    },
+    undefined,
+    { maxChars: 600, episodeBudgetChars: 2_000 },
+  )
+
+  assert.ok(rendered)
+  const lines = rendered.split('\n').filter((line) => line.startsWith('- '))
+  assert.equal(lines.length, 1)
+  assert.ok(lines[0]?.endsWith('…'), 'a clipped item carries an ellipsis marker')
+  assert.ok(rendered.length <= 600)
 })

@@ -1,4 +1,24 @@
-# EverOS Memory for DeepSeek Harness
+# EverOS Memory for DeepSeek Harness — xocean fork
+
+This is a modified fork of [`@everos-ai/dsh-plugin`](https://github.com/EverMind-AI/Plugins/tree/main/dsh)
+published as `@xocean/dsh-everos-memory` (plugin id `xocean-everos`). It keeps the
+upstream capture/flush pipeline and changes how memory is put back into the prompt:
+
+- **Dated plain text instead of a JSON blob.** The stored profile is rendered as
+  `- YYYY-MM-DD description` lines under category headers. `evidence`, `category`
+  keys and 13-digit timestamps are dropped: upstream spent ~74% of the block on
+  them and then clipped the JSON mid-token.
+- **Per-section budgets.** `profileBudgetChars` / `episodeBudgetChars` /
+  `agentBudgetChars` are spent in that order under the `recallMaxChars` ceiling, so
+  episodes are no longer starved by an unbounded profile.
+- **Whole-item truncation.** Items are clipped at a character boundary with `…` and
+  dropped rather than half-written; a trimmed block says so.
+- **Recall once per session and after each compaction** (`injectOn:
+  start+compaction`) instead of on every turn, which re-sent a byte-identical block
+  ~66% of the time.
+- **On-demand tools** `memory_search` and `knowledge_search` for everything the
+  injected block leaves out.
+
 
 Automatic cross-session memory for DeepSeek Harness (DSH), backed by a local
 [EverOS](https://github.com/EverMind-AI/EverOS) service.
@@ -107,7 +127,8 @@ Every option can also be set in the plugin row of the DSH Cordis profile:
     queryN: 3
     queryMaxChars: 2000
     recallTopK: 5
-    recallMaxChars: 12000
+    recallMaxChars: 4000
+    injectOn: start+compaction
     recallTimeoutMs: 5000
     captureTimeoutMs: 15000
     captureMaxChars: 50000
@@ -132,7 +153,15 @@ Every option can also be set in the plugin row of the DSH Cordis profile:
 | `queryN` | `3` | Direct user messages blended into a recall query |
 | `queryMaxChars` | `2000` | Recall-query character budget |
 | `recallTopK` | `5` | Result limit per owner track |
-| `recallMaxChars` | `12000` | Maximum injected memory block |
+| `recallMaxChars` | `4000` | Hard ceiling for the injected memory block |
+| `injectOn` | `start+compaction` | Inject at the first step and after every compaction, or `every-turn` |
+| `profileEnabled` | `true` | Render the developer profile at all |
+| `profileBudgetChars` | `1200` | Character budget for the profile section |
+| `profileMaxItems` | `20` | Newest profile entries considered |
+| `episodeBudgetChars` | `2000` | Character budget for the episode section |
+| `agentBudgetChars` | `800` | Character budget for agent cases and skills |
+| `toolsEnabled` | `true` | Register `memory_search` and `knowledge_search` |
+| `toolTopK` | `5` | Default result count for those tools |
 | `recallTimeoutMs` | `5000` | Timeout for each search |
 | `captureTimeoutMs` | `15000` | Timeout for add and flush requests |
 | `captureMaxChars` | `50000` | Per-message capture limit |
@@ -144,6 +173,22 @@ Every option can also be set in the plugin row of the DSH Cordis profile:
 | `autoStart` | `true` | Start EverOS when a loopback endpoint is unavailable |
 | `startCommand` | `everos server start` | Shell-free auto-start command |
 | `everosDir` | process directory | Working directory for auto-start |
+
+
+## Tools
+
+When `toolsEnabled` is on, the plugin registers two tools for everything the
+injected block leaves out:
+
+| Tool | Reads | Use it for |
+|---|---|---|
+| `memory_search` | `/memory/search` on the user and agent tracks | Facts from earlier sessions; after a compaction; anything the block trimmed |
+| `knowledge_search` | `/knowledge/search` | Manuals, project notes and distilled lessons |
+
+`memory_search` takes `query`, `scope` (`both` / `user` / `agent`), `top_k` and
+`include_profile` (default `false`). `knowledge_search` takes `query`, `top_k` and
+`include_content`. Both return plain text and never throw: failures come back as a
+message in the result.
 
 ## Scope and identity mapping
 

@@ -1,12 +1,15 @@
-# Mount EverOS memory into every DeepSeek Harness agent composition.
+# Mount the xocean EverOS memory fork into every DeepSeek Harness agent composition.
 - insert:
-    - id: everos-memory
-      name: '@everos-ai/dsh-plugin'
+    - id: xocean-everos
+      name: '@xocean/dsh-everos-memory'
       config:
         baseUrl: !!js process.env.EVEROS_DSH_BASE_URL || 'http://127.0.0.1:8000'
         userId: !!js process.env.EVEROS_DSH_USER_ID
         agentId: !!js process.env.EVEROS_DSH_AGENT_ID
         recallMethod: !!js process.env.EVEROS_DSH_RECALL_METHOD || 'keyword'
+        injectOn: !!js process.env.EVEROS_DSH_INJECT_ON || 'start+compaction'
+        recallMaxChars: !!js Number(process.env.EVEROS_DSH_RECALL_MAX_CHARS || 4000)
+        toolsEnabled: !!js process.env.EVEROS_DSH_TOOLS !== '0'
         flushIdleMs: !!js Number(process.env.EVEROS_DSH_FLUSH_IDLE_MS || 30000)
         flushTokenThreshold: !!js Number(process.env.EVEROS_DSH_FLUSH_TOKEN_THRESHOLD || 12000)
         flushMessageThreshold: !!js Number(process.env.EVEROS_DSH_FLUSH_MESSAGE_THRESHOLD || 50)

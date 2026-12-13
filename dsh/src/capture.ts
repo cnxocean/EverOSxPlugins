@@ -26,7 +26,7 @@ export interface CaptureSlice {
 
 function clipText(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text
-  const marker = '\n[truncated by everos-memory]'
+  const marker = '\n[truncated by xocean-everos]'
   return `${text.slice(0, Math.max(0, maxChars - marker.length))}${marker}`
 }
 
