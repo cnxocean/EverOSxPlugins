@@ -25,9 +25,11 @@ Automatic cross-session memory for DeepSeek Harness (DSH), backed by a local
 
 The plugin follows a three-stage lifecycle:
 
-1. **Recall** — once at the start of each user turn, search the EverOS user and agent
-   tracks in parallel and append a source-attributed recall message. When the user has
-   switched sessions, pending memory from the previous session is committed first.
+1. **Recall** — when a session first becomes active, and again after each compaction,
+   search the EverOS user and agent tracks in parallel and append a source-attributed
+   recall message. `injectOn: every-turn` restores the old per-turn behaviour. When the
+   user has switched sessions, pending memory from the previous session is committed
+   first.
 2. **Capture** — at every turn stopping boundary, durably append newly committed user,
    assistant, tool-call, and tool-result events to EverOS's SQLite buffer without an LLM
    extraction call.
@@ -49,11 +51,10 @@ uv tool install everos
 everos init
 ```
 
-EverOS 1.2.3 supports the plugin's LLM-only Tier 1 path with keyword recall. Deferred
-capture batching additionally requires an EverOS build that supports
-`defer_extraction`; until that capability is included in a tagged release, install
-EverOS from the EverOS repository's `main` branch. With 1.2.3, capture remains functional,
-but `/add` uses the eager boundary and extraction path.
+EverOS 1.2.3 and later support the plugin's LLM-only Tier 1 path with keyword recall.
+Deferred capture batching additionally requires an EverOS build with `defer_extraction`
+support, which landed in 1.5.1; older builds ignore the request field and keep the eager
+`/add` boundary and extraction path. Capture works either way.
 
 Embedding, rerank, and multimodal credentials are optional. EverOS owns provider and
 storage configuration; this plugin does not accept or store API keys.
@@ -86,7 +87,7 @@ dsh plugin --profile web add .
 After the package is published:
 
 ```bash
-dsh plugin --profile web add @everos-ai/dsh-plugin
+dsh plugin --profile web add @xocean/dsh-everos-memory
 ```
 
 The package declares `dsh.bundle.patch`, so a repository URL ending in
@@ -94,6 +95,22 @@ The package declares `dsh.bundle.patch`, so a repository URL ending in
 runs the package's `prepare` build, so pnpm may require the user to approve that build in
 the profile's `allowBuilds` list. The npm package ships prebuilt output and needs no such
 approval.
+
+### systemd-managed EverOS with a local tarball
+
+When EverOS runs as its own service (here: `everos.service` bound to `127.0.0.1:8000`),
+keep `autoStart: false` in the plugin row so the plugin never spawns a second instance on
+the same port, and install the packed artifact instead of a registry package:
+
+```bash
+dsh plugin --profile=web add file:/home/xocean/everos-plugins/dsh/dist/xocean-dsh-everos-memory-0.2.1-xocean.2.tgz
+```
+
+A `file:` tarball is unpacked into the profile's `node_modules` as a copy, not a link.
+Editing `src/` changes nothing until `npm run ci` rebuilds `lib/`, the version is bumped,
+a new tarball is packed, and that tarball is reinstalled — only then restart DSH. The file
+name carries the version, so update the path above after each repack. A directory install
+(`add .`) behaves differently: pnpm symlinks it, so a rebuild plus a restart is enough.
 
 ## Configuration
 
@@ -115,8 +132,8 @@ export EVEROS_DSH_DIR=/path/to/EverOS
 Every option can also be set in the plugin row of the DSH Cordis profile:
 
 ```yaml
-- id: everos-memory
-  name: '@everos-ai/dsh-plugin'
+- id: xocean-everos
+  name: '@xocean/dsh-everos-memory'
   config:
     baseUrl: http://127.0.0.1:8000
     apiVersion: auto
@@ -173,6 +190,8 @@ Every option can also be set in the plugin row of the DSH Cordis profile:
 | `autoStart` | `true` | Start EverOS when a loopback endpoint is unavailable |
 | `startCommand` | `everos server start` | Shell-free auto-start command |
 | `everosDir` | process directory | Working directory for auto-start |
+| `readinessTimeoutMs` | `60000` | Startup health-check budget before auto-start gives up |
+| `readinessIntervalMs` | `1000` | Startup health-check interval |
 
 
 ## Tools
@@ -207,7 +226,7 @@ All derived identifiers are deterministic and path-safe.
 Recall is injected with DSH provenance:
 
 ```text
-{ kind: "plugin", plugin: "everos-memory", form: "recall" }
+{ kind: "xocean-everos", form: "recall" }
 ```
 
 Recalled content is fenced as untrusted historical evidence. Stored fence tokens are
@@ -230,9 +249,9 @@ opaque and are not treated as file paths or bearer URLs.
 
 - Writes are serialized per DSH session.
 - Capture uses `defer_extraction: true`: raw turns are durable immediately, while the
-  expensive boundary and memory LLM work is batched. An EverOS build with
-  `defer_extraction` support is required for this optimization; EverOS 1.2.3 ignores the
-  request field and retains its eager `/add` behavior.
+  expensive boundary and memory LLM work is batched. This optimization needs an EverOS
+  build with `defer_extraction` support (1.5.1+); older builds ignore the request field
+  and retain their eager `/add` behavior.
 - Starting a new DSH session establishes a read-after-write barrier for other pending
   sessions in the same workspace, so the first recall sees the latest committed memory.
 - A cursor based on DSH event sequence numbers captures only new live events, including
@@ -262,7 +281,7 @@ authority.
 
 ```bash
 npm ci
-npm run ci                     # lint + typecheck + 20 unit tests + build
+npm run ci                     # lint + typecheck + 28 unit tests + build
 ./scripts/host-matrix.sh       # the PACKED artifact on each published DSH, stub EverOS
 ./scripts/e2e-everos.sh        # the PACKED artifact against a REAL EverOS
 ./scripts/e2e-dsh-headless.sh  # real DSH CLI agent loop + real EverOS, two sessions
