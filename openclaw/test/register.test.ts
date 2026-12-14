@@ -16,6 +16,7 @@ interface Recorder {
   api: OpenClawPluginApi;
   capabilities: unknown[];
   onCalls: OnCall[];
+  tools: unknown[];
   services: { id: string; start: unknown; stop: unknown }[];
   warnings: string[];
 }
@@ -23,15 +24,16 @@ interface Recorder {
 function recorder(conversationAccessGranted = true): Recorder {
   const capabilities: unknown[] = [];
   const onCalls: OnCall[] = [];
+  const tools: unknown[] = [];
   const services: { id: string; start: unknown; stop: unknown }[] = [];
   const warnings: string[] = [];
   const api = {
-    id: "evermind-ai-everos",
-    name: "OpenClaw Memory — EverOS",
+    id: "xocean-everos",
+    name: "OpenClaw Memory — EverOS (xocean fork)",
     config: {
       plugins: {
         entries: {
-          "evermind-ai-everos": {
+          "xocean-everos": {
             hooks: { allowConversationAccess: conversationAccessGranted, allowPromptInjection: true },
           },
         },
@@ -50,11 +52,14 @@ function recorder(conversationAccessGranted = true): Recorder {
     registerMemoryCapability(capability: unknown) {
       capabilities.push(capability);
     },
+    registerTool(tool: unknown) {
+      tools.push(tool);
+    },
     registerService(service: { id: string; start: unknown; stop: unknown }) {
       services.push(service);
     },
   } as unknown as OpenClawPluginApi;
-  return { api, capabilities, onCalls, services, warnings };
+  return { api, capabilities, onCalls, tools, services, warnings };
 }
 
 test("register: claims the memory slot with an EMPTY capability, exactly once", () => {
@@ -65,12 +70,29 @@ test("register: claims the memory slot with an EMPTY capability, exactly once", 
   assert.equal(Object.keys(r.capabilities[0] as object).length, 0);
 });
 
-test("register: wires OpenClaw 2.0 media plus four lifecycle hooks exactly once", () => {
+test("register: wires media, recall/capture/flush, and compaction hooks exactly once", () => {
   const r = recorder();
   register(r.api);
   const events = r.onCalls.map((c) => c.event).sort();
-  assert.deepEqual(events, ["agent_end", "before_prompt_build", "before_reset", "message_received", "session_end"]);
+  assert.deepEqual(events, [
+    "after_compaction",
+    "agent_end",
+    "before_prompt_build",
+    "before_reset",
+    "message_received",
+    "session_end",
+    "session_start",
+  ]);
   assert.equal(new Set(events).size, events.length); // no duplicate registrations
+});
+
+test("register: registers the on-demand memory and knowledge tools", () => {
+  const r = recorder();
+  register(r.api);
+  assert.deepEqual(
+    r.tools.map((tool) => (tool as { name: string }).name),
+    ["memory_search", "knowledge_search"],
+  );
 });
 
 test("register: without the explicit grant, media is not registered and the user is warned", () => {
@@ -80,14 +102,14 @@ test("register: without the explicit grant, media is not registered and the user
   assert.ok(r.warnings.some((message) => message.includes("memory recall and capture are disabled")));
 });
 
-test("register: warns when OpenClaw 2.0 prompt injection is explicitly disabled", () => {
+test("register: warns when OpenClaw 2.0 prompt modification is explicitly disabled", () => {
   const r = recorder();
   const cfg = r.api.config as {
-    plugins: { entries: { "evermind-ai-everos": { hooks: { allowPromptInjection: boolean } } } };
+    plugins: { entries: { "xocean-everos": { hooks: { allowPromptModification: boolean } } } };
   };
-  cfg.plugins.entries["evermind-ai-everos"].hooks.allowPromptInjection = false;
+  cfg.plugins.entries["xocean-everos"].hooks.allowPromptModification = false;
   register(r.api);
-  assert.ok(r.warnings.some((message) => message.includes("allowPromptInjection is false")));
+  assert.ok(r.warnings.some((message) => message.includes("allowPromptModification")));
 });
 
 test("register: before_prompt_build gets the 5s recall budget; the others pass no opts", () => {
@@ -97,6 +119,8 @@ test("register: before_prompt_build gets the 5s recall budget; the others pass n
   assert.deepEqual(byEvent.get("before_prompt_build")?.opts, { timeoutMs: 5000 });
   assert.equal(byEvent.get("message_received")?.opts, undefined);
   assert.equal(byEvent.get("agent_end")?.opts, undefined);
+  assert.equal(byEvent.get("session_start")?.opts, undefined);
+  assert.equal(byEvent.get("after_compaction")?.opts, undefined);
   assert.equal(byEvent.get("session_end")?.opts, undefined);
   assert.equal(byEvent.get("before_reset")?.opts, undefined);
 });

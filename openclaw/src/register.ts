@@ -14,9 +14,7 @@ import { createEverosClient } from "./everos.js";
 import { createHandlers } from "./handlers.js";
 import type { OpenClawPluginApi } from "./openclaw-types.js";
 import { type ProvisionResult, provision } from "./provision.js";
-
-/** Constant `app_id` for the OpenClaw memory partition (§3.6). */
-const APP_ID = "openclaw";
+import { registerTools } from "./tools.js";
 
 /** OS-level username (from the account behind the process), or undefined. Never throws. */
 function osUsername(): string | undefined {
@@ -73,7 +71,9 @@ export function register(api: OpenClawPluginApi, deps: { provisionFn?: typeof pr
     const hooks = asRecord(entry?.hooks);
     return {
       conversationAccessGranted: hooks?.allowConversationAccess === true,
-      promptInjectionAllowed: hooks?.allowPromptInjection !== false,
+      // OpenClaw's current hook permission key is allowPromptModification; the
+      // older allowPromptInjection name is still honored for compatibility.
+      promptInjectionAllowed: hooks?.allowPromptModification !== false && hooks?.allowPromptInjection !== false,
     };
   })();
   const { conversationAccessGranted, promptInjectionAllowed } = hookPermissions;
@@ -86,17 +86,26 @@ export function register(api: OpenClawPluginApi, deps: { provisionFn?: typeof pr
   if (conversationAccessGranted && !promptInjectionAllowed) {
     api.logger?.warn?.(
       `[everos] memory capture is enabled, but recall is disabled because ` +
-        `plugins.entries.${api.id}.hooks.allowPromptInjection is false. Remove that override or set it to true, then restart the gateway.`,
+        `plugins.entries.${api.id}.hooks.allowPromptModification (or legacy allowPromptInjection) is false. Remove that override or set it to true, then restart the gateway.`,
     );
   }
   const handlers = createHandlers({
     client,
     userId,
     agentId: cfg.agentId,
-    appId: APP_ID,
+    appId: cfg.appId,
+    projectId: cfg.projectId,
     conversationAccessGranted,
     queryN: cfg.queryN,
     queryMaxChars: cfg.queryMaxChars,
+    injectOn: cfg.injectOn,
+    recallMaxChars: cfg.recallMaxChars,
+    profileEnabled: cfg.profileEnabled,
+    profileBudgetChars: cfg.profileBudgetChars,
+    profileMaxItems: cfg.profileMaxItems,
+    episodeBudgetChars: cfg.episodeBudgetChars,
+    agentBudgetChars: cfg.agentBudgetChars,
+    toolsEnabled: cfg.toolsEnabled,
     logger: api.logger,
   });
 
@@ -109,8 +118,8 @@ export function register(api: OpenClawPluginApi, deps: { provisionFn?: typeof pr
   //                        ourselves in the before_prompt_build hook (prependContext).
   //   - flushPlanResolver: host would write its OWN memory files — EverOS owns
   //                        storage (markdown + sqlite + lancedb); we flush via the API.
-  //   - runtime:           host would expose agent-callable memory tools — not our
-  //                        model; EverOS runs as an external service, not host tools.
+  //   - runtime:           host would expose its own file-shaped memory tools; we
+  //                        instead register explicit EverOS tools via api.registerTool.
   //   - publicArtifacts:   host would surface memory files in its UI — EverOS's
   //                        files are not host-managed artifacts.
   // Everything is routed through our hooks + the EverOS HTTP API instead.
@@ -119,8 +128,14 @@ export function register(api: OpenClawPluginApi, deps: { provisionFn?: typeof pr
   // OpenClaw 2.0's message_received hook is not covered by the conversation
   // hook gate, so register it only after independently verifying the same grant.
   if (conversationAccessGranted) api.on("message_received", handlers.media);
-  // Recall → inject (per-turn, ~5s host budget; our cap is the real bound).
+  // Recall → inject once per session and again after a compaction (the injected
+  // block stays in history between turns; re-sending it every turn is wasted
+  // context). ~5s host budget; our cap is the real bound.
   api.on("before_prompt_build", handlers.recall, { timeoutMs: 5000 });
+  // Clear the per-session injection marker when a new lifecycle starts or a
+  // compaction may have summarized the old block away.
+  api.on("session_start", handlers.sessionStart);
+  api.on("after_compaction", handlers.afterCompaction);
   // Capture → /add (fire-and-forget). Needs hooks.allowConversationAccess=true.
   api.on("agent_end", handlers.capture);
   // Seal the session's tail on deliberate endings. session_end covers /new,
@@ -130,6 +145,16 @@ export function register(api: OpenClawPluginApi, deps: { provisionFn?: typeof pr
   // topic boundaries via /add; this only seals a tail that never crossed one.)
   api.on("session_end", handlers.flush);
   api.on("before_reset", handlers.reset);
+
+  // On-demand retrieval. The memory capability is intentionally empty (no host
+  // runtime), so these are plain plugin tools rather than a host memory runtime.
+  if (conversationAccessGranted && cfg.toolsEnabled) {
+    try {
+      registerTools(api, { client, config: cfg, userId, logger: api.logger ?? { warn() {} } });
+    } catch (error) {
+      api.logger?.warn?.(`[everos] tool registration failed: ${String(error)}`);
+    }
+  }
 
   // detect-then-provision EverOS. Fire-and-forget so we never block boot.
   const provisionFn = deps.provisionFn ?? provision;
@@ -141,6 +166,8 @@ export function register(api: OpenClawPluginApi, deps: { provisionFn?: typeof pr
   api.registerService({
     id: "everos-server",
     start(svc) {
+      // systemd owns the EverOS service; never spawn a second one.
+      if (!cfg.autostart) return;
       void provisionFn({
         baseUrl: cfg.baseUrl,
         startCommand,

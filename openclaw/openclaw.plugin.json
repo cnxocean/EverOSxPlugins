@@ -1,8 +1,8 @@
 {
-  "id": "evermind-ai-everos",
-  "name": "OpenClaw Memory — EverOS",
-  "description": "EverOS-backed cross-session memory for OpenClaw (memory slot).",
-  "version": "3.0.4",
+  "id": "xocean-everos",
+  "name": "OpenClaw Memory — EverOS (xocean fork)",
+  "description": "EverOS cross-session memory for OpenClaw: compact injected context and on-demand memory/knowledge tools.",
+  "version": "3.0.5-xocean.1",
   "kind": "memory",
   "activation": {
     "onStartup": true
@@ -10,13 +10,94 @@
   "configSchema": {
     "type": "object",
     "properties": {
-      "EVEROS_OC_BASE_URL": { "type": "string", "default": "http://127.0.0.1:8000" },
-      "EVEROS_OC_USER_ID": { "type": "string" },
-      "EVEROS_OC_AGENT_ID": { "type": "string", "default": "openclaw" },
-      "EVEROS_OC_QUERY_N": { "type": "number", "default": 1 },
-      "EVEROS_OC_QUERY_MAX_CHARS": { "type": "number", "default": 500 },
-      "EVEROS_OC_START_CMD": { "type": "string", "default": "everos server start" },
-      "EVEROS_OC_EVEROS_DIR": { "type": "string" }
+      "EVEROS_OC_BASE_URL": {
+        "type": "string",
+        "default": "http://127.0.0.1:8000"
+      },
+      "EVEROS_OC_USER_ID": {
+        "type": "string"
+      },
+      "EVEROS_OC_AGENT_ID": {
+        "type": "string",
+        "default": "openclaw"
+      },
+      "EVEROS_OC_QUERY_N": {
+        "type": "number",
+        "default": 1
+      },
+      "EVEROS_OC_QUERY_MAX_CHARS": {
+        "type": "number",
+        "default": 500
+      },
+      "EVEROS_OC_START_CMD": {
+        "type": "string",
+        "default": "everos server start"
+      },
+      "EVEROS_OC_EVEROS_DIR": {
+        "type": "string"
+      },
+      "EVEROS_OC_APP_ID": {
+        "type": "string",
+        "default": "xoceanapp"
+      },
+      "EVEROS_OC_PROJECT_ID": {
+        "type": "string",
+        "default": "xoceandefult"
+      },
+      "EVEROS_OC_AUTOSTART": {
+        "type": "string",
+        "default": "true"
+      },
+      "EVEROS_OC_RECALL_MAX_CHARS": {
+        "type": "number",
+        "default": 4000
+      },
+      "EVEROS_OC_INJECT_ON": {
+        "type": "string",
+        "default": "start+compaction"
+      },
+      "EVEROS_OC_PROFILE_ENABLED": {
+        "type": "string",
+        "default": "true"
+      },
+      "EVEROS_OC_PROFILE_BUDGET_CHARS": {
+        "type": "number",
+        "default": 1200
+      },
+      "EVEROS_OC_PROFILE_MAX_ITEMS": {
+        "type": "number",
+        "default": 20
+      },
+      "EVEROS_OC_EPISODE_BUDGET_CHARS": {
+        "type": "number",
+        "default": 2000
+      },
+      "EVEROS_OC_AGENT_BUDGET_CHARS": {
+        "type": "number",
+        "default": 800
+      },
+      "EVEROS_OC_TOOLS_ENABLED": {
+        "type": "string",
+        "default": "true"
+      },
+      "EVEROS_OC_TOOL_TOP_K": {
+        "type": "number",
+        "default": 5
+      }
+    }
+  },
+  "contracts": {
+    "tools": [
+      "memory_search",
+      "knowledge_search"
+    ]
+  },
+  "toolMetadata": {
+    "memory_search": {
+      "replaySafe": true
+    },
+    "knowledge_search": {
+      "replaySafe": true
     }
   }
 }

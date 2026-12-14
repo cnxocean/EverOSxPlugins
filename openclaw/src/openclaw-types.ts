@@ -12,6 +12,8 @@
  * by the tiny ambient shim in `openclaw-sdk.d.ts`, which never leaks into dist).
  */
 
+import type { TSchema } from "typebox";
+
 /** Hook ctx for agent-scoped hooks (`PluginHookAgentContext`) — all optional. */
 export interface PluginHookAgentContext {
   agentId?: string;
@@ -112,6 +114,23 @@ export interface BeforeResetEvent {
   reason?: string;
 }
 
+/** `session_start` event (observed at session lifecycle boundaries). */
+export interface SessionStartEvent {
+  sessionId?: string;
+  sessionKey?: string;
+  resumedFrom?: string;
+}
+
+/** `after_compaction` event (observed after a compaction attempt). */
+export interface AfterCompactionEvent {
+  messageCount: number;
+  tokenCount?: number;
+  compactedCount: number;
+  sessionFile?: string;
+  /** Physical session generation replaced by this compaction, when it rotated. */
+  previousSessionId?: string;
+}
+
 /** `session_end` event. `reason` is optional. */
 export interface SessionEndEvent {
   sessionId: string;
@@ -127,6 +146,29 @@ export interface SessionEndEvent {
 export interface OnOptions {
   priority?: number;
   timeoutMs?: number;
+}
+
+/** Minimal text result shape returned by our registered tools. */
+export interface OpenClawToolResult {
+  content: Array<{ type: "text"; text: string }>;
+  details: unknown;
+}
+
+/** Minimal agent-tool shape for `api.registerTool`. */
+export interface OpenClawAgentTool {
+  name: string;
+  label: string;
+  description: string;
+  parameters: TSchema;
+  execute(toolCallId: string, params: unknown, signal?: AbortSignal): Promise<OpenClawToolResult>;
+}
+
+export interface RegisterToolOptions {
+  name?: string;
+  names?: string[];
+  optional?: boolean;
+  workspaceAccess?: boolean | "execute";
+  promptGuidance?: string;
 }
 
 /** Capability passed to `registerMemoryCapability` — every field optional. */
@@ -187,6 +229,16 @@ export interface OpenClawPluginApi {
     opts?: OnOptions,
   ): void;
   on(
+    event: "session_start",
+    handler: (event: SessionStartEvent, ctx: PluginHookSessionContext) => void | Promise<void>,
+    opts?: OnOptions,
+  ): void;
+  on(
+    event: "after_compaction",
+    handler: (event: AfterCompactionEvent, ctx: PluginHookAgentContext) => void | Promise<void>,
+    opts?: OnOptions,
+  ): void;
+  on(
     event: "session_end",
     handler: (event: SessionEndEvent, ctx: PluginHookSessionContext) => void | Promise<void>,
     opts?: OnOptions,
@@ -197,6 +249,7 @@ export interface OpenClawPluginApi {
     opts?: OnOptions,
   ): void;
   registerMemoryCapability(capability: MemoryPluginCapability): void;
+  registerTool(tool: OpenClawAgentTool, opts?: RegisterToolOptions): void;
   registerService(service: PluginService): void;
 }
 

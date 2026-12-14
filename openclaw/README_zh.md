@@ -1,7 +1,11 @@
-# EverOS OpenClaw 插件
+# EverOS OpenClaw 插件（xocean fork）
 
 为 **OpenClaw** 提供持久的跨会话记忆，由自托管的
 [EverOS](https://github.com/EverMind-AI/EverOS) 驱动——全程只需自然对话。
+
+> **xocean fork** —— 基于 `@everos-ai/openclaw-plugin` 3.0.4。本 fork 改为每会话
+> 只注入一次（compaction 后再注入）的紧凑纯文本预算块，过滤自动化会话写入，
+> 并提供 `memory_search` / `knowledge_search` 按需检索工具。
 
 本插件占用 OpenClaw 的独占 **memory slot**，把 OpenClaw 的生命周期接入本地
 EverOS 服务（`127.0.0.1:8000` 上的 `/api/v2/memory/*`）。
@@ -15,13 +19,13 @@ EverOS 服务（`127.0.0.1:8000` 上的 `/api/v2/memory/*`）。
 
 ## 它能做什么
 
-- 在**每次回复前**自动回忆相关记忆并注入上下文
+- 在**会话开始和 compaction 后**自动回忆并注入紧凑、有预算的记忆块（可配置为每轮）
 - 在每轮对话**结束后**自动保存——文本、已暂存的图片/音频/文档、
   完整的工具调用轨迹
 - 会话结束时封存对话尾部（`/new`、`/reset`、关机——包括那些 `/new`
   根本不通知 gateway 的客户端）
 - 本地没有 EverOS 在跑时**自动启动一个**（detect-then-provision）
-- 用户只需要正常聊天——永远不需要调用 `memory_store` / `memory_search`
+- 自动注入刻意保持精简；需要更多细节时模型可调用 `memory_search` / `knowledge_search`
 
 需要知道：
 
@@ -29,14 +33,29 @@ EverOS 服务（`127.0.0.1:8000` 上的 `/api/v2/memory/*`）。
   （安装器会自动切换 slot）
 - **故障开放（fail-open）设计**：EverOS 挂掉或不可达时，OpenClaw 一切照常，
   只是记忆暂停
-- 零运行时依赖（原生 `fetch`）
+- 最小运行时依赖（工具 schema 用 `typebox`；HTTP 用原生 `fetch`）
 
 ## 快速开始
 
-推荐安装方式：
+### 本地安装本 fork
+
+本 fork 没有发布到 npm/ClawHub。在检出目录里构建、打包，然后通过 OpenClaw 的
+npm-pack 路径安装（与旧 npm 安装具有相同的信任和托管安装形态）：
 
 ```bash
-npx --yes --package @everos-ai/openclaw-plugin everos-setup
+npm ci
+npm run ci
+npm pack --pack-destination dist
+openclaw plugins install npm-pack:./dist/xocean-openclaw-everos-memory-3.0.5-xocean.1.tgz --force --accept-capabilities
+```
+
+直接用普通 archive 路径也能安装，但 OpenClaw 会标记为本地 archive 并带上
+provenance 警告；本 fork 请用 `npm-pack:`。
+
+推荐安装方式（包发布后）：
+
+```bash
+npx --yes --package @xocean/openclaw-everos-memory everos-setup
 ```
 
 安装器会：
@@ -153,8 +172,9 @@ api_key = "<your key>"
 > **今天：**"对了，我偏好深色模式。"
 > **几天后，全新会话：**"我偏好什么 UI 风格？" → *"深色模式。"*
 
-你永远不用执行保存命令，也不用搜索任何东西——提到即记住，问到即想起。
-不需要"记住这个"之类的前缀。
+你永远不用执行保存命令——提到即记住，问到即想起，不需要"记住这个"之类的前缀。
+自动注入不够时，模型可以调用 `memory_search`（对话记忆）或
+`knowledge_search`（本地 EverOS 知识库）。
 
 ## OpenClaw 配置示例
 
@@ -164,10 +184,10 @@ api_key = "<your key>"
 {
   "plugins": {
     "slots": {
-      "memory": "evermind-ai-everos"
+      "memory": "xocean-everos"
     },
     "entries": {
-      "evermind-ai-everos": {
+      "xocean-everos": {
         "enabled": true,
         "hooks": {
           "allowConversationAccess": true
@@ -176,8 +196,14 @@ api_key = "<your key>"
           "EVEROS_OC_BASE_URL": "http://127.0.0.1:8000",
           "EVEROS_OC_USER_ID": "your-name",
           "EVEROS_OC_AGENT_ID": "openclaw",
+          "EVEROS_OC_APP_ID": "xoceanapp",
+          "EVEROS_OC_PROJECT_ID": "xoceandefult",
           "EVEROS_OC_QUERY_N": 1,
-          "EVEROS_OC_QUERY_MAX_CHARS": 500
+          "EVEROS_OC_QUERY_MAX_CHARS": 500,
+          "EVEROS_OC_INJECT_ON": "start+compaction",
+          "EVEROS_OC_RECALL_MAX_CHARS": 4000,
+          "EVEROS_OC_TOOLS_ENABLED": "true",
+          "EVEROS_OC_AUTOSTART": "false"
         }
       }
     }
@@ -189,7 +215,7 @@ api_key = "<your key>"
 
 每个配置项都有两种等价的设置方式：**gateway 进程的环境变量**（优先级更高），
 或**宿主托管的插件配置**
-（`openclaw config set plugins.entries.evermind-ai-everos.config.<VAR> <value>`）。
+（`openclaw config set plugins.entries.xocean-everos.config.<VAR> <value>`）。
 空白值视为未设置。
 
 | 变量 | 默认值 | 说明 |
@@ -197,8 +223,20 @@ api_key = "<your key>"
 | `EVEROS_OC_BASE_URL` | `http://127.0.0.1:8000` | EverOS 地址。无 scheme 的值（如 `localhost:8000`）会自动补全为 `http://` |
 | `EVEROS_OC_USER_ID` | `$USER` / `$USERNAME` / 系统账户 | 用户记忆轨的开发者标识 |
 | `EVEROS_OC_AGENT_ID` | `openclaw` | agent 记忆轨的固定共享标识 |
+| `EVEROS_OC_APP_ID` | `xoceanapp` | 与 dsh 共享的 EverOS app 分区 |
+| `EVEROS_OC_PROJECT_ID` | `xoceandefult` | 与 dsh 共享的 EverOS project 作用域 |
+| `EVEROS_OC_AUTOSTART` | `true` | EverOS 未运行时是否自动拉起。systemd 托管时设为 `false` |
 | `EVEROS_OC_QUERY_N` | `1` | 构成 recall 查询的近期用户消息条数 |
 | `EVEROS_OC_QUERY_MAX_CHARS` | `500` | recall 查询的头部截断预算（字符数） |
+| `EVEROS_OC_INJECT_ON` | `start+compaction` | `start+compaction` 或 `every-turn` |
+| `EVEROS_OC_RECALL_MAX_CHARS` | `4000` | 单次注入块硬上限 |
+| `EVEROS_OC_PROFILE_ENABLED` | `true` | 是否注入开发者画像 |
+| `EVEROS_OC_PROFILE_BUDGET_CHARS` | `1200` | 画像段预算 |
+| `EVEROS_OC_PROFILE_MAX_ITEMS` | `20` | 最多考虑的画像条目数 |
+| `EVEROS_OC_EPISODE_BUDGET_CHARS` | `2000` | 历史情景段预算 |
+| `EVEROS_OC_AGENT_BUDGET_CHARS` | `800` | 案例段与技能段预算（各自） |
+| `EVEROS_OC_TOOLS_ENABLED` | `true` | 是否注册 `memory_search` / `knowledge_search` |
+| `EVEROS_OC_TOOL_TOP_K` | `5` | 工具默认返回条数 |
 | `EVEROS_OC_START_CMD` | `everos server start` | 自动启动 EverOS 的命令。引号可括起含空格的路径 |
 | `EVEROS_OC_EVEROS_DIR` | （gateway 工作目录） | 自动启动的 EverOS 的工作目录 |
 
@@ -206,12 +244,16 @@ api_key = "<your key>"
 
 ### 回忆
 
-recall 最多注入四个部分，全部由 EverOS 提供：
+recall 最多注入四个部分，全部由 EverOS 提供，并受总字符上限约束：
 
-- **开发者画像**——关于你的持久事实和偏好
+- **开发者画像**——关于你的持久事实和偏好，按分类标题渲染成带日期的纯文本行
+  （不再注入原始画像 JSON / evidence）
 - **相关历史情景**——过往对话的摘要
 - **相关案例**——具体的过往 agent 轨迹（哪些方法奏效）
 - **相关技能**——从多个案例聚类提炼出的可复用模式
+
+条目按整条取舍，不会在 JSON 中间截断；发生裁剪时会在块尾注明。自动块每个会话
+只注入一次，compaction 后再次注入，因此不会每轮重复发送同一份文本。
 
 ### 保存
 
@@ -227,14 +269,14 @@ recall 最多注入四个部分，全部由 EverOS 提供：
 ## 手动安装
 
 ```bash
-openclaw plugins install @everos-ai/openclaw-plugin --accept-capabilities
+openclaw plugins install @xocean/openclaw-everos-memory --accept-capabilities
 ```
 
 然后授予对话访问权限——**必须做，仅需一次**。OpenClaw 2.0 在未授权时，
 会同时禁用非内置插件的 `before_prompt_build` 回忆和 `agent_end` 写入：
 
 ```bash
-openclaw config set 'plugins.entries.evermind-ai-everos.hooks.allowConversationAccess' true
+openclaw config set 'plugins.entries.xocean-everos.hooks.allowConversationAccess' true
 openclaw gateway restart
 ```
 
@@ -246,14 +288,14 @@ openclaw gateway restart
 
 | 问题 | 解决方式 |
 |---|---|
-| 无法回忆，也没有任何写入 | 授予对话访问权限：`openclaw config set 'plugins.entries.evermind-ai-everos.hooks.allowConversationAccess' true`，然后重启 gateway。插件检测到这种状态会打警告日志。 |
+| 无法回忆，也没有任何写入 | 授予对话访问权限：`openclaw config set 'plugins.entries.xocean-everos.hooks.allowConversationAccess' true`，然后重启 gateway。插件检测到这种状态会打警告日志。 |
 | 可以写入但不回忆 | 删除显式的 `hooks.allowPromptInjection: false` 配置（或改为 `true`），然后重启 gateway。 |
 | 音频/图片/文档只变成占位文本 | 安装 EverOS `multimodal` extra，配置 `[multimodal]`，重启 EverOS 并检查 `/health`。本地文件还需确保 EverOS 进程可读对应的暂存路径。 |
 | 后端连接失败 | 检查 `EVEROS_OC_BASE_URL`，然后 `curl <baseUrl>/health` |
 | 自动启动始终拉不起 EverOS | gateway 找不到 `everos`——把 `EVEROS_OC_START_CMD` 设为可执行文件的绝对路径，`EVEROS_OC_EVEROS_DIR` 设为 EverOS 仓库目录。同时确认没有别的实例占着单实例锁（`~/.everos/.index/sqlite/ome.db.lock`） |
 | 刚说完就问——还没有记忆 | 抽取是异步的，等几秒。聊天中在话题切换时触发抽取；会话结束时封存剩余部分 |
 | "user-track memory is DISABLED" 警告 | 无法解析用户标识——设置 `EVEROS_OC_USER_ID` |
-| 与其他记忆插件冲突 | 本插件占用独占的 `memory` slot；确认 `plugins.slots.memory` 为 `evermind-ai-everos` |
+| 与其他记忆插件冲突 | 本插件占用独占的 `memory` slot；确认 `plugins.slots.memory` 为 `xocean-everos` |
 
 ## 相关文件
 
@@ -261,6 +303,9 @@ openclaw gateway restart
 - `src/setup.ts` / `src/setup-cli.ts`——`everos-setup` 一键安装器
 - `src/register.ts`——slot 占用、hook 接线、provisioning 服务
 - `src/handlers.ts`——媒体暂存 / recall / capture / flush（+ 会话切换安全网）
+- `src/render.ts`——紧凑、有预算的 recall 渲染
+- `src/tools.ts`——`memory_search` 与 `knowledge_search`
+- `src/constants.ts`——记忆围栏标记与工具名
 - `src/everos.ts`——类型化的 EverOS REST 客户端（`/add`、`/search`、`/flush`、`/health`）
 - `src/provision.ts`——EverOS 服务的 detect-then-provision
 - `src/config.ts`——`EVEROS_OC_*` 配置

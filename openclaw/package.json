@@ -1,7 +1,7 @@
 {
-  "name": "@everos-ai/openclaw-plugin",
-  "version": "3.0.4",
-  "description": "OpenClaw Memory — EverOS: native memory-slot plugin backed by the local EverOS framework.",
+  "name": "@xocean/openclaw-everos-memory",
+  "version": "3.0.5-xocean.1",
+  "description": "EverOS long-term memory for OpenClaw: compact dated injection, compaction-aware recall, and on-demand memory/knowledge tools.",
   "keywords": [
     "openclaw",
     "plugin",
@@ -12,15 +12,9 @@
     "agent"
   ],
   "license": "Apache-2.0",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/EverMind-AI/plugins.git",
-    "directory": "openclaw"
-  },
-  "homepage": "https://evermind.ai/",
-  "bugs": {
-    "url": "https://github.com/EverMind-AI/plugins/issues"
-  },
+  "repository": "git+https://github.com/cnxocean/Plugins.git#openclaw",
+  "homepage": "https://github.com/cnxocean/Plugins/tree/main/openclaw",
+  "bugs": "https://github.com/cnxocean/Plugins/issues",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -86,5 +80,8 @@
     "openclaw": "2026.8.1",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0"
+  },
+  "dependencies": {
+    "typebox": "^1.3.16"
   }
 }

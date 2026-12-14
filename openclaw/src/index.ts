@@ -1,5 +1,5 @@
 /**
- * @everos-ai/openclaw-plugin — OpenClaw Memory — EverOS.
+ * @xocean/openclaw-everos-memory — OpenClaw Memory — EverOS (xocean fork).
  *
  * OpenClaw plugin entry: claims the exclusive `memory` slot and wires the
  * media/lifecycle hooks to EverOS (staged attachments on `message_received`,
@@ -19,9 +19,10 @@ import { register } from "./register.js";
 // Annotated with our LOCAL type so the emitted dist/index.d.ts references only
 // types shipped in this package (never the openclaw peer's internal names).
 const entry: DefinedPluginEntry = definePluginEntry({
-  id: "evermind-ai-everos",
-  name: "OpenClaw Memory — EverOS",
-  description: "EverOS-backed cross-session memory for OpenClaw (memory slot).",
+  id: "xocean-everos",
+  name: "OpenClaw Memory — EverOS (xocean fork)",
+  description:
+    "EverOS cross-session memory for OpenClaw: compact injected context and on-demand memory/knowledge tools.",
   register,
 });
 export default entry;

@@ -11,7 +11,7 @@ const apiIsCompatible: OpenClawPluginApi extends PluginApiAcceptedByRegister ? t
 void apiIsCompatible;
 
 definePluginEntry({
-  id: "evermind-ai-everos-sdk-check",
+  id: "xocean-everos-sdk-check",
   name: "EverOS SDK compatibility check",
   description: "Compile-only OpenClaw 2.0 SDK contract check.",
   register(api) {

@@ -1,7 +1,12 @@
-# EverOS OpenClaw Plugin
+# EverOS OpenClaw Plugin (xocean fork)
 
 Persistent, cross-session memory for **OpenClaw**, backed by a self-hosted
 [EverOS](https://github.com/EverMind-AI/EverOS) — through natural conversation.
+
+> **xocean fork** — based on `@everos-ai/openclaw-plugin` 3.0.4. This fork injects
+> compact, budgeted plain-text memory once per session (and after compaction),
+> filters automation noise from capture, and adds on-demand `memory_search` /
+> `knowledge_search` tools.
 
 This plugin claims OpenClaw's exclusive **memory slot** and wires the OpenClaw
 lifecycle to a local EverOS server (`/api/v2/memory/*` on `127.0.0.1:8000`).
@@ -15,13 +20,15 @@ lifecycle to a local EverOS server (`/api/v2/memory/*` on `127.0.0.1:8000`).
 
 ## What it does
 
-- Recalls relevant memories **before every reply** and injects them as context
+- Recalls relevant memories **once at session start and again after compaction**
+  (configurable to every turn) and injects a compact, budgeted block
 - Saves every finished turn **after it ends** — text, staged images/audio/documents,
   and full tool-call trajectories
 - Seals the conversation tail when a session ends (`/new`, `/reset`, shutdown —
   including clients whose `/new` never notifies the gateway)
 - **Auto-starts a local EverOS** if one isn't already running (detect-then-provision)
-- You just chat — no `memory_store` / `memory_search` tool calls, ever
+- Automatic injection is deliberately small; the model can pull more with
+  `memory_search` and `knowledge_search` when needed
 
 Good to know:
 
@@ -29,14 +36,30 @@ Good to know:
   `memory-core` (the installer switches the slot for you)
 - **Fail-open by design**: if EverOS is down or unreachable, OpenClaw keeps
   working normally — memory just pauses
-- Zero runtime dependencies (native `fetch`)
+- Minimal runtime dependencies (`typebox` for tool schemas; native `fetch` for HTTP)
 
 ## Quick start
 
-Recommended install:
+### Install this fork locally
+
+This fork is not published to npm/ClawHub. From the checkout, build, pack, and
+install it through OpenClaw's npm-pack path (so it gets the same trust and
+managed-install shape as the old npm install):
 
 ```bash
-npx --yes --package @everos-ai/openclaw-plugin everos-setup
+npm ci
+npm run ci
+npm pack --pack-destination dist
+openclaw plugins install npm-pack:./dist/xocean-openclaw-everos-memory-3.0.5-xocean.1.tgz --force --accept-capabilities
+```
+
+A plain archive path still works, but OpenClaw labels it as a local archive with
+a provenance warning. Use `npm-pack:` for this fork.
+
+Recommended install (once the package is published):
+
+```bash
+npx --yes --package @xocean/openclaw-everos-memory everos-setup
 ```
 
 The installer will:
@@ -163,9 +186,11 @@ So the day-to-day experience is just conversation:
 > **Today:** "I prefer dark mode, by the way."
 > **Days later, brand-new session:** "What UI style do I prefer?" → *"Dark mode."*
 
-You never run a save command and never search anything — mentioning something is
-enough for it to be remembered, and asking is enough to recall it. No "remember
-this" prefix required.
+You never run a save command — mentioning something is enough for it to be
+remembered, and asking is enough to recall it. No "remember this" prefix
+required. When the injected block is not enough, the model can call
+`memory_search` (conversation memory) or `knowledge_search` (local EverOS
+knowledge base).
 
 ## OpenClaw config example
 
@@ -175,10 +200,10 @@ The installed shape in `~/.openclaw/openclaw.json`:
 {
   "plugins": {
     "slots": {
-      "memory": "evermind-ai-everos"
+      "memory": "xocean-everos"
     },
     "entries": {
-      "evermind-ai-everos": {
+      "xocean-everos": {
         "enabled": true,
         "hooks": {
           "allowConversationAccess": true
@@ -187,8 +212,14 @@ The installed shape in `~/.openclaw/openclaw.json`:
           "EVEROS_OC_BASE_URL": "http://127.0.0.1:8000",
           "EVEROS_OC_USER_ID": "your-name",
           "EVEROS_OC_AGENT_ID": "openclaw",
+          "EVEROS_OC_APP_ID": "xoceanapp",
+          "EVEROS_OC_PROJECT_ID": "xoceandefult",
           "EVEROS_OC_QUERY_N": 1,
-          "EVEROS_OC_QUERY_MAX_CHARS": 500
+          "EVEROS_OC_QUERY_MAX_CHARS": 500,
+          "EVEROS_OC_INJECT_ON": "start+compaction",
+          "EVEROS_OC_RECALL_MAX_CHARS": 4000,
+          "EVEROS_OC_TOOLS_ENABLED": "true",
+          "EVEROS_OC_AUTOSTART": "false"
         }
       }
     }
@@ -200,7 +231,7 @@ The installed shape in `~/.openclaw/openclaw.json`:
 
 Every key can be set two equivalent ways: **env vars on the gateway process**
 (take precedence) or **host-managed plugin config**
-(`openclaw config set plugins.entries.evermind-ai-everos.config.<VAR> <value>`).
+(`openclaw config set plugins.entries.xocean-everos.config.<VAR> <value>`).
 Empty/blank values are treated as unset.
 
 | Var | Default | Purpose |
@@ -208,8 +239,20 @@ Empty/blank values are treated as unset.
 | `EVEROS_OC_BASE_URL` | `http://127.0.0.1:8000` | Where EverOS is. Scheme-less values (`localhost:8000`) are normalized to `http://` |
 | `EVEROS_OC_USER_ID` | `$USER` / `$USERNAME` / OS account | Developer identity for the user memory track |
 | `EVEROS_OC_AGENT_ID` | `openclaw` | Constant pooled agent identity for the agent track |
+| `EVEROS_OC_APP_ID` | `xoceanapp` | EverOS app partition shared with dsh |
+| `EVEROS_OC_PROJECT_ID` | `xoceandefult` | EverOS project scope shared with dsh |
+| `EVEROS_OC_AUTOSTART` | `true` | Spawn EverOS if it is not already running. Set `false` when systemd owns the service |
 | `EVEROS_OC_QUERY_N` | `1` | Recent user messages blended into the recall query |
 | `EVEROS_OC_QUERY_MAX_CHARS` | `500` | Recall query head-clip budget (chars) |
+| `EVEROS_OC_INJECT_ON` | `start+compaction` | `start+compaction` or `every-turn` |
+| `EVEROS_OC_RECALL_MAX_CHARS` | `4000` | Hard ceiling for one injected memory block |
+| `EVEROS_OC_PROFILE_ENABLED` | `true` | Include the developer profile |
+| `EVEROS_OC_PROFILE_BUDGET_CHARS` | `1200` | Profile section budget |
+| `EVEROS_OC_PROFILE_MAX_ITEMS` | `20` | Maximum profile entries considered |
+| `EVEROS_OC_EPISODE_BUDGET_CHARS` | `2000` | Episode section budget |
+| `EVEROS_OC_AGENT_BUDGET_CHARS` | `800` | Case and skill section budget (each) |
+| `EVEROS_OC_TOOLS_ENABLED` | `true` | Register `memory_search` / `knowledge_search` |
+| `EVEROS_OC_TOOL_TOP_K` | `5` | Default result count for the tools |
 | `EVEROS_OC_START_CMD` | `everos server start` | Command to auto-start EverOS. Quotes group a path with spaces |
 | `EVEROS_OC_EVEROS_DIR` | (gateway cwd) | Working directory for the auto-started EverOS |
 
@@ -217,12 +260,18 @@ Empty/blank values are treated as unset.
 
 ### Recalled
 
-Recall injects up to four sections, all served by EverOS:
+Recall injects up to four sections, all served by EverOS, under a hard
+character ceiling:
 
-- **Developer profile** — durable facts and preferences about you
+- **Developer profile** — durable facts and preferences, rendered as dated
+  plain-text lines under category headers (never the raw profile JSON/evidence)
 - **Relevant past episodes** — summarized prior conversations
 - **Relevant cases** — concrete past agent trajectories (what worked)
 - **Relevant skills** — reusable patterns distilled from multiple cases
+
+Items are excluded whole, not clipped mid-JSON; a footer says when the block was
+trimmed. The automatic block is injected once per session and again after a
+compaction, so the same text is not resent on every turn.
 
 ### Captured
 
@@ -239,7 +288,7 @@ Recall injects up to four sections, all served by EverOS:
 ## Manual install
 
 ```bash
-openclaw plugins install @everos-ai/openclaw-plugin --accept-capabilities
+openclaw plugins install @xocean/openclaw-everos-memory --accept-capabilities
 ```
 
 Then grant conversation access — **required, one time**. OpenClaw 2.0 blocks
@@ -247,7 +296,7 @@ both `before_prompt_build` recall and `agent_end` capture for non-bundled plugin
 without this grant:
 
 ```bash
-openclaw config set 'plugins.entries.evermind-ai-everos.hooks.allowConversationAccess' true
+openclaw config set 'plugins.entries.xocean-everos.hooks.allowConversationAccess' true
 openclaw gateway restart
 ```
 
@@ -259,14 +308,14 @@ If `everos` lives in a project virtualenv, also set `EVEROS_OC_START_CMD` /
 
 | Problem | Fix |
 |---|---|
-| No recall and nothing is saved | Grant conversation access: `openclaw config set 'plugins.entries.evermind-ai-everos.hooks.allowConversationAccess' true`, then restart the gateway. The plugin logs a warning when it detects this state. |
+| No recall and nothing is saved | Grant conversation access: `openclaw config set 'plugins.entries.xocean-everos.hooks.allowConversationAccess' true`, then restart the gateway. The plugin logs a warning when it detects this state. |
 | Saves work but recall does not | Remove an explicit `hooks.allowPromptInjection: false` override (or set it to `true`), then restart the gateway. |
 | Audio/image/document becomes a placeholder | Install EverOS with the `multimodal` extra, configure `[multimodal]`, restart EverOS, and inspect `/health`. For a local file, also ensure the EverOS process can read that staged path. |
 | Backend connection failed | Check `EVEROS_OC_BASE_URL`, then `curl <baseUrl>/health` |
 | Auto-start never brings EverOS up | The gateway can't find `everos` — set `EVEROS_OC_START_CMD` to the absolute binary path and `EVEROS_OC_EVEROS_DIR` to the EverOS repo. Also check nothing else holds the single-instance lock (`~/.everos/.index/sqlite/ome.db.lock`) |
 | Asked right after telling — no memory yet | Extraction is asynchronous; wait a few seconds. Mid-conversation extraction triggers on topic changes; session end seals the rest |
 | "user-track memory is DISABLED" warning | No user id could be resolved — set `EVEROS_OC_USER_ID` |
-| Conflicts with another memory plugin | This plugin owns the exclusive `memory` slot; check `plugins.slots.memory` is `evermind-ai-everos` |
+| Conflicts with another memory plugin | This plugin owns the exclusive `memory` slot; check `plugins.slots.memory` is `xocean-everos` |
 
 ## Files
 
@@ -274,6 +323,9 @@ If `everos` lives in a project virtualenv, also set `EVEROS_OC_START_CMD` /
 - `src/setup.ts` / `src/setup-cli.ts` — the `everos-setup` one-command installer
 - `src/register.ts` — slot claim, hook wiring, provisioning service
 - `src/handlers.ts` — staged media / recall / capture / flush (+ session-switch safety net)
+- `src/render.ts` — compact, budgeted recall rendering
+- `src/tools.ts` — `memory_search` and `knowledge_search`
+- `src/constants.ts` — memory fence markers and tool names
 - `src/everos.ts` — typed EverOS REST client (`/add`, `/search`, `/flush`, `/health`)
 - `src/provision.ts` — detect-then-provision of the EverOS server
 - `src/config.ts` — `EVEROS_OC_*` configuration
