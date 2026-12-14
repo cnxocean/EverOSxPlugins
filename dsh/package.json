@@ -10,9 +10,9 @@
     "everos"
   ],
   "license": "Apache-2.0",
-  "repository": "git+https://github.com/cnxocean/Plugins.git#dsh",
-  "homepage": "https://github.com/cnxocean/Plugins/tree/main/dsh",
-  "bugs": "https://github.com/cnxocean/Plugins/issues",
+  "repository": "git+https://github.com/cnxocean/EverOSxPlugins.git#dsh",
+  "homepage": "https://github.com/cnxocean/EverOSxPlugins/tree/main/dsh",
+  "bugs": "https://github.com/cnxocean/EverOSxPlugins/issues",
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",

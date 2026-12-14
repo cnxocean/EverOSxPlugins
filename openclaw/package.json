@@ -12,9 +12,9 @@
     "agent"
   ],
   "license": "Apache-2.0",
-  "repository": "git+https://github.com/cnxocean/Plugins.git#openclaw",
-  "homepage": "https://github.com/cnxocean/Plugins/tree/main/openclaw",
-  "bugs": "https://github.com/cnxocean/Plugins/issues",
+  "repository": "git+https://github.com/cnxocean/EverOSxPlugins.git#openclaw",
+  "homepage": "https://github.com/cnxocean/EverOSxPlugins/tree/main/openclaw",
+  "bugs": "https://github.com/cnxocean/EverOSxPlugins/issues",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
