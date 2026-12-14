@@ -85,8 +85,9 @@ npx --yes --package @xocean/openclaw-everos-memory everos-setup
 
 （两轮之间等几秒——EverOS 的记忆抽取是异步的。）
 
-**不要**把 `hooks.allowPromptInjection` 设为 `false`——它默认开启，
-recall 需要它才能把记忆注入 prompt。
+**不要**把 `hooks.allowPromptModification` 设为 `false`——它默认开启，
+recall 需要它才能把记忆注入 prompt。（旧式宿主用 `allowPromptInjection`；
+插件两者都认。）
 
 ## 后端
 
@@ -190,7 +191,8 @@ api_key = "<your key>"
       "xocean-everos": {
         "enabled": true,
         "hooks": {
-          "allowConversationAccess": true
+          "allowConversationAccess": true,
+          "allowPromptModification": true
         },
         "config": {
           "EVEROS_OC_BASE_URL": "http://127.0.0.1:8000",
@@ -289,7 +291,7 @@ openclaw gateway restart
 | 问题 | 解决方式 |
 |---|---|
 | 无法回忆，也没有任何写入 | 授予对话访问权限：`openclaw config set 'plugins.entries.xocean-everos.hooks.allowConversationAccess' true`，然后重启 gateway。插件检测到这种状态会打警告日志。 |
-| 可以写入但不回忆 | 删除显式的 `hooks.allowPromptInjection: false` 配置（或改为 `true`），然后重启 gateway。 |
+| 可以写入但不回忆 | 删除显式的 `hooks.allowPromptModification: false` 配置（或改为 `true`）；旧式宿主用 `allowPromptInjection`。 |
 | 音频/图片/文档只变成占位文本 | 安装 EverOS `multimodal` extra，配置 `[multimodal]`，重启 EverOS 并检查 `/health`。本地文件还需确保 EverOS 进程可读对应的暂存路径。 |
 | 后端连接失败 | 检查 `EVEROS_OC_BASE_URL`，然后 `curl <baseUrl>/health` |
 | 自动启动始终拉不起 EverOS | gateway 找不到 `everos`——把 `EVEROS_OC_START_CMD` 设为可执行文件的绝对路径，`EVEROS_OC_EVEROS_DIR` 设为 EverOS 仓库目录。同时确认没有别的实例占着单实例锁（`~/.everos/.index/sqlite/ome.db.lock`） |

@@ -92,8 +92,9 @@ What coffee do I like?
 
 (Give it a few seconds between turns — extraction runs asynchronously in EverOS.)
 
-Do **not** set `hooks.allowPromptInjection` to `false` — it defaults to on, and
-recall needs it to inject memory into the prompt.
+Do **not** set `hooks.allowPromptModification` to `false` — it defaults to on,
+and recall needs it to inject memory into the prompt. (Older hosts used the name
+`allowPromptInjection`; the plugin honors both.)
 
 ## Backend
 
@@ -206,7 +207,8 @@ The installed shape in `~/.openclaw/openclaw.json`:
       "xocean-everos": {
         "enabled": true,
         "hooks": {
-          "allowConversationAccess": true
+          "allowConversationAccess": true,
+          "allowPromptModification": true
         },
         "config": {
           "EVEROS_OC_BASE_URL": "http://127.0.0.1:8000",
@@ -309,7 +311,7 @@ If `everos` lives in a project virtualenv, also set `EVEROS_OC_START_CMD` /
 | Problem | Fix |
 |---|---|
 | No recall and nothing is saved | Grant conversation access: `openclaw config set 'plugins.entries.xocean-everos.hooks.allowConversationAccess' true`, then restart the gateway. The plugin logs a warning when it detects this state. |
-| Saves work but recall does not | Remove an explicit `hooks.allowPromptInjection: false` override (or set it to `true`), then restart the gateway. |
+| Saves work but recall does not | Remove an explicit `hooks.allowPromptModification: false` override (or set it to `true`); older hosts used `allowPromptInjection`. |
 | Audio/image/document becomes a placeholder | Install EverOS with the `multimodal` extra, configure `[multimodal]`, restart EverOS, and inspect `/health`. For a local file, also ensure the EverOS process can read that staged path. |
 | Backend connection failed | Check `EVEROS_OC_BASE_URL`, then `curl <baseUrl>/health` |
 | Auto-start never brings EverOS up | The gateway can't find `everos` — set `EVEROS_OC_START_CMD` to the absolute binary path and `EVEROS_OC_EVEROS_DIR` to the EverOS repo. Also check nothing else holds the single-instance lock (`~/.everos/.index/sqlite/ome.db.lock`) |
