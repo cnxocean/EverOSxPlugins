@@ -1,6 +1,19 @@
-# EverMind AI — Integrations
+# EverOSxPlugins（xocean fork）
 
-Official host and workflow integrations for
+> **本仓库是 [EverMind-AI/Plugins](https://github.com/EverMind-AI/Plugins) 的 xocean fork。**
+> 本 fork 地址：https://github.com/cnxocean/EverOSxPlugins
+>
+> 目前本 fork 改动了以下 **两个** 插件：
+>
+> | 插件目录 | 本 fork 包名 / 插件 id | 基于上游 | 主要改动 |
+> |---|---|---|---|
+> | [`openclaw/`](./openclaw) | `@xocean/openclaw-everos-memory` / `xocean-everos` | `@everos-ai/openclaw-plugin` 3.0.4 | 紧凑且有预算的记忆注入；每会话一次并在 compaction 后再注入；`memory_search` / `knowledge_search` 工具；共享分区 ID 可配置 |
+> | [`dsh/`](./dsh) | `@xocean/dsh-everos-memory` / `xocean-everos` | `@everos-ai/dsh-plugin` 0.2.0 | 带日期纯文本注入；分段预算；compaction 感知 recall；`memory_search` / `knowledge_search` 工具 |
+>
+> 其他插件未改动，保持上游实现。两个 fork 包目前未发布到 npm，请按各自子目录 README 从本地 tarball / `npm-pack:` 安装。
+
+
+Host and workflow integrations for
 [EverOS](https://github.com/EverMind-AI/EverOS), the md-first memory framework.
 They connect agents and applications to persistent, cross-session memory —
 **one EverOS, many agents**: the same store serves every host, partitioned per
@@ -10,11 +23,11 @@ app.
 
 | Plugin | Host | Install | Status |
 |---|---|---|---|
-| [`openclaw/`](./openclaw) | [OpenClaw](https://docs.openclaw.ai) | [`@everos-ai/openclaw-plugin`](https://www.npmjs.com/package/@everos-ai/openclaw-plugin) on npm — one-command setup: `npx --yes --package @everos-ai/openclaw-plugin everos-setup` | 🚚 scope move — first `@everos-ai` publish pending (previously `@evermind-ai/openclaw-plugin`, 3.0.2) |
+| [`openclaw/`](./openclaw) | [OpenClaw](https://docs.openclaw.ai) | 🔧 xocean fork：`@xocean/openclaw-everos-memory`（本地 `npm-pack:`，未发布 npm） | ✅ 已本地安装验证 — 3.0.5-xocean.1 |
 | [`claude-code/`](./claude-code) | [Claude Code](https://code.claude.com) | `claude plugin marketplace add EverMind-AI/Plugins` then `claude plugin install everos@everos --scope user` | 🧪 built — pre-release verification |
 | [`codex/`](./codex) | [Codex](https://developers.openai.com/codex) | `codex plugin marketplace add EverMind-AI/Plugins` then `codex plugin add everos@everos` | 🧪 built — pre-release verification |
 | [`hermes/`](./hermes) | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | `hermes plugins install EverMind-AI/plugins/hermes` | 🧪 built — pre-release verification |
-| [`dsh/`](./dsh) | [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness) | `dsh plugin --profile web add @everos-ai/dsh-plugin` | 🧪 built — pre-release verification |
+| [`dsh/`](./dsh) | [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness) | 🔧 xocean fork：`@xocean/dsh-everos-memory`（本地 tarball，未发布 npm） | ✅ 已本地安装验证 — 0.2.1-xocean.2 |
 | [`dify/`](./dify) | [Dify](https://dify.ai) | Package with the Dify CLI, then upload the `.difypkg` in Dify | 🧪 built — Marketplace submission pending |
 | [`dify_cloud/`](./dify_cloud) | [Dify](https://dify.ai) | Configure an EverOS Cloud API URL and API Key after installation | 🧪 built — Marketplace submission pending |
 | [`codex-directory/`](./codex-directory) | [ChatGPT](https://chatgpt.com) and [Codex](https://developers.openai.com/codex) app directory | Connects to the hosted EverOS MCP server (`https://everos-mcp.evermind.ai/mcp`) with OAuth; no local server | 🧪 built — directory submission pending |
