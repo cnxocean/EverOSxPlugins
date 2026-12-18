@@ -27,7 +27,7 @@ app.
 | [`claude-code/`](./claude-code) | [Claude Code](https://code.claude.com) | `claude plugin marketplace add EverMind-AI/Plugins` then `claude plugin install everos@everos --scope user` | 🧪 built — pre-release verification |
 | [`codex/`](./codex) | [Codex](https://developers.openai.com/codex) | `codex plugin marketplace add EverMind-AI/Plugins` then `codex plugin add everos@everos` | 🧪 built — pre-release verification |
 | [`hermes/`](./hermes) | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | `hermes plugins install EverMind-AI/plugins/hermes` | 🧪 built — pre-release verification |
-| [`dsh/`](./dsh) | [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness) | 🔧 xocean fork：`@xocean/dsh-everos-memory`（本地 tarball，未发布 npm） | ✅ 已本地安装验证 — 0.2.1-xocean.2 |
+| [`dsh/`](./dsh) | [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness) | 🔧 xocean fork：`@xocean/dsh-everos-memory`（本地 tarball，未发布 npm） | ✅ 已本地安装验证 — 0.2.1-xocean.5 |
 | [`dify/`](./dify) | [Dify](https://dify.ai) | Package with the Dify CLI, then upload the `.difypkg` in Dify | 🧪 built — Marketplace submission pending |
 | [`dify_cloud/`](./dify_cloud) | [Dify](https://dify.ai) | Configure an EverOS Cloud API URL and API Key after installation | 🧪 built — Marketplace submission pending |
 | [`codex-directory/`](./codex-directory) | [ChatGPT](https://chatgpt.com) and [Codex](https://developers.openai.com/codex) app directory | Connects to the hosted EverOS MCP server (`https://everos-mcp.evermind.ai/mcp`) with OAuth; no local server | 🧪 built — directory submission pending |

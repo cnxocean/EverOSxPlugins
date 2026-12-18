@@ -53,14 +53,14 @@ test('neutralizes stored fence tokens and always closes the bounded block', () =
       unprocessed_messages: [],
     },
     undefined,
-    260,
+    800,
   )
 
   assert.ok(rendered)
   assert.match(rendered, /\[\/everos_memory\]/u)
   assert.equal(rendered.match(/<\/everos_memory>/gu)?.length, 1)
   assert.ok(rendered.endsWith('</everos_memory>'))
-  assert.ok(rendered.length <= 260)
+  assert.ok(rendered.length <= 800)
 })
 
 test('sends the configured retrieval method to both owner tracks', async () => {
@@ -123,7 +123,7 @@ test('renders the profile as dated plain text instead of a truncated JSON blob',
       },
     ]),
     undefined,
-    { maxChars: 2_000, profileBudgetChars: 1_200, profileMaxItems: 20 },
+    { maxChars: 2_000, profileMaxItems: 20 },
   )
 
   assert.ok(rendered)
@@ -143,7 +143,6 @@ test('keeps the newest profile entries when the item cap is hit', () => {
   }))
   const rendered = renderMemory(profileResponse(entries), undefined, {
     maxChars: 4_000,
-    profileBudgetChars: 4_000,
     profileMaxItems: 3,
   })
 
@@ -171,9 +170,7 @@ test('spends the episode budget after the profile instead of starving it', () =>
     undefined,
     {
       maxChars: 4_000,
-      profileBudgetChars: 1_200,
       profileMaxItems: 20,
-      episodeBudgetChars: 2_000,
     },
   )
 
@@ -181,6 +178,55 @@ test('spends the episode budget after the profile instead of starving it', () =>
   assert.match(rendered, /Relevant past episodes:/u)
   assert.match(rendered, /排班写入日历/u)
   assert.ok(rendered.length <= 4_000)
+})
+
+test('scales section budgets with recallMaxChars', () => {
+  const entries = Array.from({ length: 30 }, (_, index) => ({
+    description: `画像事实 ${index} ${'描述'.repeat(20)}`,
+    category: '工作方式',
+    observed_at: Date.UTC(2026, 0, 1 + index),
+  }))
+  const user = {
+    ...profileResponse(entries),
+    episodes: Array.from({ length: 20 }, (_, index) => ({
+      id: `e${index}`,
+      subject: `历史片段 ${index}`,
+      summary: '细节'.repeat(80),
+      episode: '',
+      score: 1,
+    })),
+  }
+  const agent = {
+    profiles: [],
+    episodes: [],
+    agent_cases: Array.from({ length: 20 }, (_, index) => ({
+      id: `c${index}`,
+      task_intent: `意图 ${index} ${'x'.repeat(100)}`,
+      approach: '做法',
+      quality_score: 1,
+      score: 1,
+    })),
+    agent_skills: Array.from({ length: 20 }, (_, index) => ({
+      id: `s${index}`,
+      name: `技能 ${index}`,
+      description: '说明'.repeat(60),
+      content: '',
+      confidence: 1,
+      maturity_score: 1,
+      score: 1,
+    })),
+    unprocessed_messages: [],
+  }
+
+  const rendered = renderMemory(user, agent, { maxChars: 12_000 })
+
+  assert.ok(rendered)
+  assert.match(rendered, /Developer profile:/u)
+  assert.match(rendered, /Relevant past episodes:/u)
+  assert.match(rendered, /Relevant agent cases:/u)
+  assert.match(rendered, /Relevant agent skills:/u)
+  assert.ok(rendered.length > 4_800, 'the old fixed 4800 ceiling no longer caps the block')
+  assert.ok(rendered.length <= 12_000)
 })
 
 test('never cuts an item in half to fill the block', () => {
@@ -194,12 +240,12 @@ test('never cuts an item in half to fill the block', () => {
       unprocessed_messages: [],
     },
     undefined,
-    { maxChars: 600, episodeBudgetChars: 2_000 },
+    { maxChars: 1_200 },
   )
 
   assert.ok(rendered)
   const lines = rendered.split('\n').filter((line) => line.startsWith('- '))
   assert.equal(lines.length, 1)
   assert.ok(lines[0]?.endsWith('…'), 'a clipped item carries an ellipsis marker')
-  assert.ok(rendered.length <= 600)
+  assert.ok(rendered.length <= 1_200)
 })

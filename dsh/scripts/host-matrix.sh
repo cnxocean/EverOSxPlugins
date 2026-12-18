@@ -14,7 +14,8 @@ set -uo pipefail
 VERSIONS=("$@")
 [ ${#VERSIONS[@]} -eq 0 ] && VERSIONS=(
   0.1.0-rc.6 0.1.2-rc.1 0.1.5-rc.3 0.1.7-rc.2
-  0.2.0-rc.2 0.2.1-rc.3 0.2.1-rc.5 0.2.2-rc.1 0.2.2-rc.2
+  0.2.0-rc.2 0.2.1-rc.3 0.2.1-rc.5 0.2.2-rc.1 0.2.2-rc.2 0.2.2-rc.5
+  0.3.0-rc.3 0.3.0-rc.4
 )
 PKG="$(cd "$(dirname "$0")/.." && pwd)"
 # A template with XXXXXX: GNU mktemp rejects macOS-style `-t prefix`.
@@ -27,11 +28,28 @@ for v in "${VERSIONS[@]}"; do
   dir="$WORK/dsh-$v"
   mkdir -p "$dir"
   echo '{"name":"host-check","private":true,"type":"module"}' >"$dir/package.json"
-  # Only the agent is pinned: npm resolves its llm/session peers the way a user's
-  # install would (0.1.0-rc.6 pulls 0.1.0-rc.8 of both).
   if ! (cd "$dir" && npm install --no-audit --no-fund \
       "@deepseek-ai/dsh-agent@$v" @deepseek-ai/schemastery) >"$dir/npm.log" 2>&1; then
     printf 'FAIL %-12s npm install failed:\n' "$v"; tail -5 "$dir/npm.log"; FAIL=1; continue
+  fi
+  # The agent pulls the host's own llm/session peers. Tools and the prompt service
+  # are needed because the fork's plugin injects `tools`; install them at the
+  # peer version npm resolved for this host, not at the requested agent version.
+  HOST_VERSION=$(node -p "require('$dir/node_modules/@deepseek-ai/dsh-session/package.json').version")
+  extra_packages=()
+  case "$v" in
+    0.3.*)
+      extra_packages=(
+        "@deepseek-ai/dsh-session-store@$HOST_VERSION"
+        "@deepseek-ai/dsh-session-data-persisted@$HOST_VERSION"
+        "@deepseek-ai/dsh-session-projection@$HOST_VERSION"
+      )
+      ;;
+  esac
+  if ! (cd "$dir" && npm install --no-audit --no-fund \
+      "@deepseek-ai/dsh-tools@$HOST_VERSION" "@deepseek-ai/dsh-system-prompt@$HOST_VERSION" \
+      "${extra_packages[@]}") >>"$dir/npm.log" 2>&1; then
+    printf 'FAIL %-12s npm install tools failed:\n' "$v"; tail -5 "$dir/npm.log"; FAIL=1; continue
   fi
   # Extract rather than `npm install` the tarball: its peer range is what is under test.
   # After the install, which would prune a directory it did not create.

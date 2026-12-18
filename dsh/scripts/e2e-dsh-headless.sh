@@ -19,7 +19,7 @@
 # lives under one temp dir (DSH_HOME included) and is removed on exit.
 set -uo pipefail
 
-DSH_VERSION="${DSH_E2E_DSH_VERSION:-0.2.2-rc.1}"
+DSH_VERSION="${DSH_E2E_DSH_VERSION:-0.3.0-rc.4}"
 NODE_BIN="${DSH_E2E_NODE_BIN:-}"
 PORT="${DSH_E2E_PORT:-8894}"
 BASE="http://127.0.0.1:$PORT"
@@ -51,8 +51,10 @@ teardown() {
 trap teardown EXIT INT TERM
 
 dsh() {
-  (cd "$WORK/workspace" && DSH_HOME="$WORK/dsh-home" DSH_AGENTS_HOME="$WORK/agents-home" \
+  (cd "$WORK/workspace" && DSH_HOME="${DSH_E2E_HOME:-$WORK/dsh-home}" \
+    DSH_AGENTS_HOME="${DSH_E2E_AGENTS_HOME:-$WORK/agents-home}" \
     EVEROS_DSH_BASE_URL="${RECALL_URL:-$BASE}" EVEROS_DSH_USER_ID=dsh_headless_e2e \
+    EVEROS_DSH_RECALL_METHOD="${EVEROS_DSH_RECALL_METHOD:-hybrid}" \
     node "$WORK/cli/node_modules/@deepseek-ai/dsh/lib/bin.js" "$@")
 }
 
@@ -72,9 +74,13 @@ echo '{"private":true}' > "$WORK/cli/package.json"
 TARBALL="$WORK/$(cd "$PKG" && npm pack --silent --pack-destination "$WORK" | tail -1)"
 dsh plugin --profile headless add "$TARBALL" >"$WORK/plugin-add.log" 2>&1 \
   || { bad "dsh plugin add failed"; tail -10 "$WORK/plugin-add.log"; exit 1; }
-dsh headless --dump-config 2>/dev/null | grep -q "id: everos-memory" \
-  && ok "DSH composed the everos-memory row (its version gate admitted the plugin)" \
+dsh headless --dump-config 2>/dev/null | grep -q "id: xocean-everos" \
+  && ok "DSH composed the xocean-everos row (its version gate admitted the plugin)" \
   || { bad "the plugin is not in the composed profile"; exit 1; }
+
+# Keep the control session's DSH_HOME separate from the sessions that saw the fact.
+cp -a "$WORK/dsh-home" "$WORK/dsh-home-control"
+cp -a "$WORK/agents-home" "$WORK/agents-home-control"
 
 step "2. An isolated EverOS"
 cp "$SOURCE_CONFIG" "$ROOT/everos.toml"
@@ -93,12 +99,21 @@ grep -c 'POST /api/v[12]/memory/add' "$WORK/everos.log" | grep -qv '^0$' \
 
 step "4. EverOS extracts it to markdown"
 MD=""
+# Wait for the episode, not only the atomic-fact markdown: the latter can appear
+# before the fact is retrievable through /search.
 for _ in $(seq 1 60); do
-  MD=$(grep -rl "$CODE" "$ROOT" --include='*.md' 2>/dev/null | head -1)
+  MD=$(grep -rl "$CODE" "$ROOT" --include='episode-*.md' 2>/dev/null | head -1)
   [ -n "$MD" ] && break
   sleep 5
 done
 [ -n "$MD" ] && ok "extracted into ${MD#"$ROOT"/}" || bad "no memory markdown mentions $CODE"
+# Let the retrieval/cascade index drain before the fresh session asks.
+for _ in $(seq 1 30); do
+  P=$(curl -fsS --max-time 3 "$BASE/health" | python3 -c "import json,sys;print(json.load(sys.stdin)['cascade']['pending'])" 2>/dev/null || echo 1)
+  [ "$P" = "0" ] && break
+  sleep 4
+done
+sleep 20
 
 step "5. A fresh session 2 asks, and a control session without recall"
 ASK="What is the staging deploy key rotation codename? If you do not know it, reply exactly UNKNOWN."
@@ -113,8 +128,10 @@ A2=$(final "$WORK/s2.jsonl")
 # The same question with recall cut off (nothing listens there; `false` stops the
 # plugin from auto-starting an EverOS) must not know the random code: what session
 # 2 knew came through the plugin.
-RECALL_URL="http://127.0.0.1:$((PORT + 1))" EVEROS_DSH_START_COMMAND=false \
-  dsh headless --json "$ASK" >"$WORK/s3.jsonl" 2>"$WORK/s3.err" || bad "control session exited non-zero"
+DSH_E2E_HOME="$WORK/dsh-home-control" DSH_E2E_AGENTS_HOME="$WORK/agents-home-control" \
+  RECALL_URL="http://127.0.0.1:$((PORT + 1))" EVEROS_DSH_START_COMMAND=false \
+  dsh headless --json "$ASK Do not use any tools; if it is not in your context, reply exactly UNKNOWN." \
+    >"$WORK/s3.jsonl" 2>"$WORK/s3.err" || bad "control session exited non-zero"
 A3=$(final "$WORK/s3.jsonl")
 [[ -n "$A3" && "$A3" != *"$CODE"* ]] && ok "with recall cut off a fresh session does not know it: ${A3:0:80}" \
   || bad "the control session answered '${A3:0:120}': the fact did not depend on recall"

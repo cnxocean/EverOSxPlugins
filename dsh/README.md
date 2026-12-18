@@ -8,9 +8,10 @@ upstream capture/flush pipeline and changes how memory is put back into the prom
   `- YYYY-MM-DD description` lines under category headers. `evidence`, `category`
   keys and 13-digit timestamps are dropped: upstream spent ~74% of the block on
   them and then clipped the JSON mid-token.
-- **Per-section budgets.** `profileBudgetChars` / `episodeBudgetChars` /
-  `agentBudgetChars` are spent in that order under the `recallMaxChars` ceiling, so
-  episodes are no longer starved by an unbounded profile.
+- **Proportional section budgets.** The profile, episodes, agent cases and agent
+  skills each take a fixed fraction of the `recallMaxChars` body budget (25%,
+  5/12, 1/6 and 1/6), so raising the ceiling scales every section instead of
+  requiring separate absolute caps.
 - **Whole-item truncation.** Items are clipped at a character boundary with `…` and
   dropped rather than half-written; a trimmed block says so.
 - **Recall once per session and after each compaction** (`injectOn:
@@ -42,8 +43,8 @@ turn.
 ## Requirements
 
 - Node.js `^22.19.0 || >=24.0.0`
-- DeepSeek Harness `0.1.0-rc.6` through the `0.2.x` line (`scripts/host-matrix.sh` checks
-  0.1.0-rc.6 to 0.2.2-rc.2)
+- DeepSeek Harness `0.1.0-rc.6` through the `0.3.x` line (`scripts/host-matrix.sh` checks
+  0.1.0-rc.6 to 0.3.0-rc.4)
 - EverOS installed and initialized
 
 ```bash
@@ -103,7 +104,7 @@ keep `autoStart: false` in the plugin row so the plugin never spawns a second in
 the same port, and install the packed artifact instead of a registry package:
 
 ```bash
-dsh plugin --profile=web add file:/home/xocean/everos-plugins/dsh/dist/xocean-dsh-everos-memory-0.2.1-xocean.2.tgz
+dsh plugin --profile=web add file:/home/xocean/everos-plugins/dsh/dist/xocean-dsh-everos-memory-0.2.1-xocean.5.tgz
 ```
 
 A `file:` tarball is unpacked into the profile's `node_modules` as a copy, not a link.
@@ -144,7 +145,7 @@ Every option can also be set in the plugin row of the DSH Cordis profile:
     queryN: 3
     queryMaxChars: 2000
     recallTopK: 5
-    recallMaxChars: 4000
+    recallMaxChars: 12000
     injectOn: start+compaction
     recallTimeoutMs: 5000
     captureTimeoutMs: 15000
@@ -170,13 +171,10 @@ Every option can also be set in the plugin row of the DSH Cordis profile:
 | `queryN` | `3` | Direct user messages blended into a recall query |
 | `queryMaxChars` | `2000` | Recall-query character budget |
 | `recallTopK` | `5` | Result limit per owner track |
-| `recallMaxChars` | `4000` | Hard ceiling for the injected memory block |
+| `recallMaxChars` | `12000` | Hard ceiling for the injected memory block |
 | `injectOn` | `start+compaction` | Inject at the first step and after every compaction, or `every-turn` |
 | `profileEnabled` | `true` | Render the developer profile at all |
-| `profileBudgetChars` | `1200` | Character budget for the profile section |
 | `profileMaxItems` | `20` | Newest profile entries considered |
-| `episodeBudgetChars` | `2000` | Character budget for the episode section |
-| `agentBudgetChars` | `800` | Character budget for agent cases and skills |
 | `toolsEnabled` | `true` | Register `memory_search` and `knowledge_search` |
 | `toolTopK` | `5` | Default result count for those tools |
 | `recallTimeoutMs` | `5000` | Timeout for each search |
@@ -192,6 +190,11 @@ Every option can also be set in the plugin row of the DSH Cordis profile:
 | `everosDir` | process directory | Working directory for auto-start |
 | `readinessTimeoutMs` | `60000` | Startup health-check budget before auto-start gives up |
 | `readinessIntervalMs` | `1000` | Startup health-check interval |
+
+Section character budgets are no longer separate options. After subtracting the
+fence, header and footer, the body budget is split 25% profile, 5/12 episodes,
+1/6 agent cases and 1/6 agent skills. Changing `recallMaxChars` therefore changes
+all four sections together.
 
 
 ## Tools
@@ -319,11 +322,11 @@ DSH_E2E_SOURCE_CONFIG=~/.everos/everos.toml ./scripts/e2e-everos.sh
 - The EverOS add API has no idempotency key. An ambiguous network failure followed by a
   later retry may produce at-least-once capture semantics.
 - Recall currently has no management UI or explicit remember/forget tools.
-- `scripts/e2e-everos.sh` installs the DSH packages' `latest` dist-tag, which is still
-  `0.1.0-rc.6` for `dsh-agent`; DSH 0.2.x is covered by `scripts/host-matrix.sh` only.
+- `scripts/e2e-everos.sh` installs DSH `0.3.0-rc.4` by default; override with
+  `DSH_E2E_DSH_VERSION`. Other DSH versions are covered by `scripts/host-matrix.sh`.
 - `host-matrix.sh` and `e2e-everos.sh` dispatch the agent events themselves.
   `scripts/e2e-dsh-headless.sh` is the one that goes through DSH's own agent loop: it
-  installs the DSH CLI (0.2.2-rc.1 by default; needs Node >= 24.9 and `DEEPSEEK_API_KEY`),
+  installs the DSH CLI (0.3.0-rc.4 by default; needs Node >= 24.9 and `DEEPSEEK_API_KEY`),
   adds the packed plugin to an isolated headless profile, states a fact in one session,
   and passes only if a fresh session answers with it while the same question with recall
   cut off does not. It spends real tokens. The Desktop and Web profiles are not covered.

@@ -28,6 +28,7 @@ test('rejects invalid numeric budgets', () => {
 test('defaults recall to Tier 1 keyword retrieval', () => {
   const defaults = resolveConfig()
   assert.equal(defaults.recallMethod, 'keyword')
+  assert.equal(defaults.recallMaxChars, 12_000)
   assert.equal(defaults.flushIdleMs, 30_000)
   assert.equal(defaults.flushTokenThreshold, 12_000)
   assert.equal(defaults.flushMessageThreshold, 50)

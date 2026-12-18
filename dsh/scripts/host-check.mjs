@@ -11,8 +11,32 @@ import http from 'node:http'
 import { Context } from '@deepseek-ai/cordis'
 import { AgentRegistry } from '@deepseek-ai/dsh-agent'
 import * as llm from '@deepseek-ai/dsh-llm'
-import { SessionId, SessionStore } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import * as everosPlugin from '@everos-ai/dsh-plugin'
+
+// DSH 0.3 moved SessionStore into its own package; 0.1/0.2 export it from
+// dsh-session. The same split applies to the services that compose SessionData.
+let SessionStore
+try {
+  SessionStore = (await import('@deepseek-ai/dsh-session-store')).SessionStore
+} catch {
+  SessionStore = (await import('@deepseek-ai/dsh-session')).SessionStore
+}
+const sessionDataPersisted = await import('@deepseek-ai/dsh-session-data-persisted').catch(
+  () => undefined,
+)
+const sessionProjection = await import('@deepseek-ai/dsh-session-projection').catch(
+  () => undefined,
+)
+const systemPrompt = await import('@deepseek-ai/dsh-system-prompt').catch(() => undefined)
+const tools = await import('@deepseek-ai/dsh-tools').catch(() => undefined)
+// Older DSH releases default-export these services; newer ones name them.
+const SessionDataServicePlugin =
+  sessionDataPersisted?.PersistedSessionDataService ?? sessionDataPersisted?.default
+const SessionProjectionPlugin =
+  sessionProjection?.SessionProjectionRegistry ?? sessionProjection?.default
+const SystemPromptPlugin = systemPrompt?.SystemPrompt ?? systemPrompt?.default
+const ToolsServicePlugin = tools?.ToolsService ?? tools?.default
 
 const received = []
 const server = http.createServer((req, res) => {
@@ -46,12 +70,13 @@ const server = http.createServer((req, res) => {
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 
 const ctx = new Context()
+// DSH 0.3 provides ctx.sessionData and makes SessionProjectionRegistry depend on it.
+if (SessionDataServicePlugin) await ctx.plugin(SessionDataServicePlugin)
 await ctx.plugin(SessionStore)
 // DSH 0.2.x AgentRegistry injects `sessionProjections`; 0.1.x has no such package.
-try {
-  const { SessionProjectionRegistry } = await import('@deepseek-ai/dsh-session-projection')
-  await ctx.plugin(SessionProjectionRegistry)
-} catch {}
+if (SessionProjectionPlugin) await ctx.plugin(SessionProjectionPlugin)
+if (SystemPromptPlugin) await ctx.plugin(SystemPromptPlugin)
+if (ToolsServicePlugin) await ctx.plugin(ToolsServicePlugin)
 await ctx.plugin(AgentRegistry)
 await ctx.plugin(everosPlugin, {
   baseUrl: `http://127.0.0.1:${server.address().port}`,
@@ -60,12 +85,17 @@ await ctx.plugin(everosPlugin, {
 })
 await new Promise((resolve) => setTimeout(resolve, 200))
 // cordis loads a plugin whose inject is unmet and silently never applies it.
-if (!ctx.get('agents')) {
-  console.log('HARNESS: agents service missing; the plugin was never applied')
+if (!ctx.get('agents') || !ctx.get('tools')) {
+  console.log('HARNESS: agents or tools service missing; the plugin was never applied')
   process.exit(2)
 }
 
-const session = ctx.sessions.prepare(SessionId('host-check'), { meta: { cwd: '/work/host-check' } })
+const session = ctx.sessionData
+  ? ctx.sessions.prepare(
+      await ctx.sessionData.create(SessionId('host-check'), { cwd: '/work/host-check' }),
+      { mode: 'create' },
+    )
+  : ctx.sessions.prepare(SessionId('host-check'), { meta: { cwd: '/work/host-check' } })
 const leave = ctx.sessions.enter(session)
 ctx.sessions.announce(session)
 const signal = new AbortController().signal
@@ -96,6 +126,8 @@ const assistant = (step, content) => ({
   turn: 1,
   step,
   message: llm.createAssistantMessage({ source: { provider: 'stub', model: 'stub' }, content }),
+  // DSH 0.3 requires the compacted stream on assistant/message.
+  ...(ctx.sessionData ? { stream: [] } : {}),
 })
 session.append(
   'assistant/message',

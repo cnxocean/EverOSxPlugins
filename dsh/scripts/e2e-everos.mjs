@@ -8,9 +8,31 @@
 //   node e2e-everos.mjs store   - state a fact, capture the turn, seal
 //   node e2e-everos.mjs recall  - fresh session, ask for it back
 import { Context } from '@deepseek-ai/cordis'
-import { SessionStore, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import { AgentRegistry } from '@deepseek-ai/dsh-agent'
-import * as everosPlugin from '@everos-ai/dsh-plugin'
+import * as llm from '@deepseek-ai/dsh-llm'
+import * as everosPlugin from '@xocean/dsh-everos-memory'
+
+let SessionStore
+try {
+  SessionStore = (await import('@deepseek-ai/dsh-session-store')).SessionStore
+} catch {
+  SessionStore = (await import('@deepseek-ai/dsh-session')).SessionStore
+}
+const sessionDataPersisted = await import('@deepseek-ai/dsh-session-data-persisted').catch(
+  () => undefined,
+)
+const sessionProjection = await import('@deepseek-ai/dsh-session-projection').catch(
+  () => undefined,
+)
+const systemPrompt = await import('@deepseek-ai/dsh-system-prompt').catch(() => undefined)
+const tools = await import('@deepseek-ai/dsh-tools').catch(() => undefined)
+const SessionDataServicePlugin =
+  sessionDataPersisted?.PersistedSessionDataService ?? sessionDataPersisted?.default
+const SessionProjectionPlugin =
+  sessionProjection?.SessionProjectionRegistry ?? sessionProjection?.default
+const SystemPromptPlugin = systemPrompt?.SystemPrompt ?? systemPrompt?.default
+const ToolsServicePlugin = tools?.ToolsService ?? tools?.default
 
 const BASE = process.env.DSH_E2E_BASE ?? 'http://127.0.0.1:8892'
 const USER = process.env.DSH_E2E_USER ?? 'dsh_e2e_user'
@@ -19,14 +41,28 @@ const FACT = process.env.DSH_E2E_FACT ?? 'the staging cluster deploy key is rota
 const PHASE = process.argv[2] ?? 'store'
 
 const ctx = new Context()
-// The plugin declares inject = ['agents']. Without that service cordis loads it
-// and never applies it: no listeners, no requests, and nothing says so.
+// The plugin declares inject = ['agents', 'tools']. Without those services cordis
+// loads it and never applies it: no listeners, no requests, and nothing says so.
+if (SessionDataServicePlugin) await ctx.plugin(SessionDataServicePlugin)
 await ctx.plugin(SessionStore)
+if (SessionProjectionPlugin) await ctx.plugin(SessionProjectionPlugin)
+if (SystemPromptPlugin) await ctx.plugin(SystemPromptPlugin)
+if (ToolsServicePlugin) await ctx.plugin(ToolsServicePlugin)
 await ctx.plugin(AgentRegistry)
-await ctx.plugin(everosPlugin, { baseUrl: BASE, userId: USER, autoStart: false })
+await ctx.plugin(everosPlugin, {
+  baseUrl: BASE,
+  userId: USER,
+  recallMethod: process.env.DSH_E2E_RECALL_METHOD ?? 'hybrid',
+  autoStart: false,
+})
 await new Promise((r) => setTimeout(r, 200))
 
-const session = ctx.sessions.prepare(SessionId(`dsh-e2e-${PHASE}`), { meta: { cwd: CWD } })
+const session = ctx.sessionData
+  ? ctx.sessions.prepare(
+      await ctx.sessionData.create(SessionId(`dsh-e2e-${PHASE}`), { cwd: CWD }),
+      { mode: 'create' },
+    )
+  : ctx.sessions.prepare(SessionId(`dsh-e2e-${PHASE}`), { meta: { cwd: CWD } })
 const leave = ctx.sessions.enter(session)
 // session/disposed fires only for an ANNOUNCED session. enter + leave alone is
 // silent, and the seal would never run - a green run that sealed nothing.
@@ -39,7 +75,10 @@ const prompt =
 // payload.messages is UserMessage[] by the host's contract. Do not pass
 // session.deriveMessages(): that is Message[], and its assistant entries carry
 // no `source`, which is not what this hook is handed.
-const first = { id: 'u1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: prompt }] }
+const first = llm.createUserMessage({
+  source: { kind: 'user' },
+  content: [{ type: 'text', text: prompt }],
+})
 
 session.append('turn/start', { turn: 1 })
 session.append('user/message', first, { surfaceOp: 'append' })
@@ -58,9 +97,16 @@ if (injected > 0) console.log(`INJECTED_TEXT=${JSON.stringify(decision.messages.
 
 session.append(
   'assistant/message',
-  { turn: 1, step: 1,
-    message: { id: 'a1', role: 'assistant', source: { kind: 'model' },
-      content: [{ type: 'text', text: PHASE === 'store' ? 'Understood.' : 'Answering.' }] } },
+  {
+    turn: 1,
+    step: 1,
+    message: llm.createAssistantMessage({
+      source: { provider: 'stub', model: 'stub' },
+      content: [{ type: 'text', text: PHASE === 'store' ? 'Understood.' : 'Answering.' }],
+    }),
+    // DSH 0.3 requires the compacted stream on assistant/message.
+    ...(ctx.sessionData ? { stream: [] } : {}),
+  },
   { surfaceOp: 'append' },
 )
 session.append('turn/end', { turn: 1, reason: 'completed' })

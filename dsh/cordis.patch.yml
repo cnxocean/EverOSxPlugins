@@ -8,7 +8,7 @@
         agentId: !!js process.env.EVEROS_DSH_AGENT_ID
         recallMethod: !!js process.env.EVEROS_DSH_RECALL_METHOD || 'keyword'
         injectOn: !!js process.env.EVEROS_DSH_INJECT_ON || 'start+compaction'
-        recallMaxChars: !!js Number(process.env.EVEROS_DSH_RECALL_MAX_CHARS || 4000)
+        recallMaxChars: !!js Number(process.env.EVEROS_DSH_RECALL_MAX_CHARS || 12000)
         toolsEnabled: !!js process.env.EVEROS_DSH_TOOLS !== '0'
         flushIdleMs: !!js Number(process.env.EVEROS_DSH_FLUSH_IDLE_MS || 30000)
         flushTokenThreshold: !!js Number(process.env.EVEROS_DSH_FLUSH_TOKEN_THRESHOLD || 12000)

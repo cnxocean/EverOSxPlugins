@@ -15,13 +15,10 @@ export const DEFAULTS = {
   queryN: 3,
   queryMaxChars: 2_000,
   recallTopK: 5,
-  recallMaxChars: 4_000,
+  recallMaxChars: 12_000,
   injectOn: 'start+compaction' as InjectOn,
   profileEnabled: true,
-  profileBudgetChars: 1_200,
   profileMaxItems: 20,
-  episodeBudgetChars: 2_000,
-  agentBudgetChars: 800,
   toolsEnabled: true,
   toolTopK: 5,
   recallTimeoutMs: 5_000,
@@ -66,14 +63,8 @@ export interface Config {
   injectOn?: InjectOn
   /** Render the developer profile at all. */
   profileEnabled?: boolean
-  /** Character budget for the profile section. */
-  profileBudgetChars?: number
   /** Newest profile entries considered for injection. */
   profileMaxItems?: number
-  /** Character budget for the episode section. */
-  episodeBudgetChars?: number
-  /** Character budget for the agent case and skill sections. */
-  agentBudgetChars?: number
   /** Register the `memory_search` and `knowledge_search` tools. */
   toolsEnabled?: boolean
   /** Default result count for the registered tools. */
@@ -122,10 +113,7 @@ export const Config: z<Config> = z.object({
   recallMaxChars: z.number().default(DEFAULTS.recallMaxChars),
   injectOn: z.union(['start+compaction', 'every-turn'] as const).default(DEFAULTS.injectOn),
   profileEnabled: z.boolean().default(DEFAULTS.profileEnabled),
-  profileBudgetChars: z.number().default(DEFAULTS.profileBudgetChars),
   profileMaxItems: z.number().default(DEFAULTS.profileMaxItems),
-  episodeBudgetChars: z.number().default(DEFAULTS.episodeBudgetChars),
-  agentBudgetChars: z.number().default(DEFAULTS.agentBudgetChars),
   toolsEnabled: z.boolean().default(DEFAULTS.toolsEnabled),
   toolTopK: z.number().default(DEFAULTS.toolTopK),
   recallTimeoutMs: z.number().default(DEFAULTS.recallTimeoutMs),
@@ -157,10 +145,7 @@ export interface ResolvedConfig {
   recallMaxChars: number
   injectOn: InjectOn
   profileEnabled: boolean
-  profileBudgetChars: number
   profileMaxItems: number
-  episodeBudgetChars: number
-  agentBudgetChars: number
   toolsEnabled: boolean
   toolTopK: number
   recallTimeoutMs: number
@@ -276,25 +261,10 @@ export function resolveConfig(input: Config = {}): ResolvedConfig {
     ),
     injectOn: input.injectOn ?? DEFAULTS.injectOn,
     profileEnabled: input.profileEnabled ?? DEFAULTS.profileEnabled,
-    profileBudgetChars: nonNegativeInteger(
-      input.profileBudgetChars,
-      DEFAULTS.profileBudgetChars,
-      'profileBudgetChars',
-    ),
     profileMaxItems: nonNegativeInteger(
       input.profileMaxItems,
       DEFAULTS.profileMaxItems,
       'profileMaxItems',
-    ),
-    episodeBudgetChars: nonNegativeInteger(
-      input.episodeBudgetChars,
-      DEFAULTS.episodeBudgetChars,
-      'episodeBudgetChars',
-    ),
-    agentBudgetChars: nonNegativeInteger(
-      input.agentBudgetChars,
-      DEFAULTS.agentBudgetChars,
-      'agentBudgetChars',
     ),
     toolsEnabled: input.toolsEnabled ?? DEFAULTS.toolsEnabled,
     toolTopK: positiveInteger(input.toolTopK, DEFAULTS.toolTopK, 'toolTopK'),

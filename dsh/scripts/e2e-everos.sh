@@ -16,12 +16,13 @@
 # port under its own root; never touches a server you are already running.
 set -uo pipefail
 
+DSH_VERSION="${DSH_E2E_DSH_VERSION:-0.3.0-rc.4}"
 PORT="${DSH_E2E_PORT:-8892}"
 BASE="http://127.0.0.1:$PORT"
 EVEROS_BIN="${DSH_E2E_EVEROS_BIN:-$HOME/EverOS/.venv/bin/everos}"
 SOURCE_CONFIG="${DSH_E2E_SOURCE_CONFIG:-$HOME/.everos/raven/everos.toml}"
 PKG="$(cd "$(dirname "$0")/.." && pwd)"
-WORK="$(mktemp -d -t dsh-e2e)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/dsh-e2e.XXXXXX")"
 ROOT="$WORK/everos-root"
 PROJECT="$WORK/project"
 SERVER_PID=""
@@ -86,18 +87,32 @@ ok "EverOS $(python3 -c "import json;print(json.load(open('$WORK/health.json'))[
 step "2. Install the packed plugin next to DSH at its published versions"
 mkdir -p "$PROJECT"
 printf '{"name":"dsh-e2e","version":"1.0.0","private":true,"type":"module"}\n' > "$PROJECT/package.json"
+extra_packages=()
+case "$DSH_VERSION" in
+  0.3.*)
+    extra_packages=(
+      "@deepseek-ai/dsh-session-store@$DSH_VERSION"
+      "@deepseek-ai/dsh-session-data-persisted@$DSH_VERSION"
+      "@deepseek-ai/dsh-session-projection@$DSH_VERSION"
+    )
+    ;;
+esac
 ( cd "$PROJECT" && npm install --silent \
-    @deepseek-ai/cordis @deepseek-ai/dsh-agent @deepseek-ai/dsh-llm @deepseek-ai/dsh-session ) >"$WORK/npm.log" 2>&1 \
+    "@deepseek-ai/cordis@4.2.1" "@deepseek-ai/dsh@$DSH_VERSION" \
+    "${extra_packages[@]}" ) >"$WORK/npm.log" 2>&1 \
   || { bad "installing DSH failed"; tail -15 "$WORK/npm.log"; exit 1; }
 TARBALL=$( cd "$PKG" && npm pack --pack-destination "$WORK" 2>/dev/null | tail -1 )
 [ -f "$WORK/$TARBALL" ] || { bad "npm pack produced nothing"; exit 1; }
-if ( cd "$PROJECT" && npm install --silent "$WORK/$TARBALL" ) >>"$WORK/npm.log" 2>&1; then
+# DSH's published versions are prereleases; npm's peer resolver does not apply the
+# range's prerelease allowance, while the plugin manager does. --force keeps the
+# host's already-installed peers; the UNMET check below still verifies every peer.
+if ( cd "$PROJECT" && npm install --silent --force "$WORK/$TARBALL" ) >>"$WORK/npm.log" 2>&1; then
   ok "the packed artifact installs alongside DSH with no resolution conflict"
 else
   bad "installing the plugin conflicted"; grep -iE "ERESOLVE|conflict" "$WORK/npm.log" | head -5; exit 1
 fi
 UNMET=$( cd "$PROJECT" && node -e "
-const need = require('./node_modules/@everos-ai/dsh-plugin/package.json').peerDependencies;
+const need = require('./node_modules/@xocean/dsh-everos-memory/package.json').peerDependencies;
 const bad = [];
 for (const [k, r] of Object.entries(need)) {
   let v = null; try { v = require('./node_modules/' + k + '/package.json').version } catch {}
